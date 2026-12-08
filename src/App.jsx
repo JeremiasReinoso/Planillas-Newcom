@@ -19,7 +19,7 @@ const ROUTE_META = {
   },
   '/listas-buena-fe': {
     title: 'Listas de buena fe',
-    subtitle: 'Importación flexible desde Excel y validación de planteles',
+    subtitle: 'Importación desde Excel, PDF, Word o foto y validación de planteles',
   },
   '/equipos': {
     title: 'Equipos y jugadores',
