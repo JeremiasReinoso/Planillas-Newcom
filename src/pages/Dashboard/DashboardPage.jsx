@@ -9,14 +9,16 @@ import {
   WifiOff,
   HardDrive,
   ArrowRight,
+  Cloud,
 } from 'lucide-react';
 import { MetricTile } from '@/components/ui/MetricTile';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+import { useAppSummary } from '@/hooks/useAppSummary';
 import {
   CATEGORIAS_OFICIALES,
   RAMAS_OFICIALES,
-  RESUMEN_INICIAL_DASHBOARD,
+  SYNC_STATUS_LABELS,
 } from '@/utils/constants';
 
 const FLUJO_OPERATIVO = [
@@ -55,7 +57,14 @@ const FLUJO_OPERATIVO = [
 
 export function DashboardPage() {
   const { isOnline } = useNetworkStatus();
-  const resumen = RESUMEN_INICIAL_DASHBOARD;
+  const resumen = useAppSummary();
+
+  const syncTone =
+    resumen.estadoSincronizacion === 'sincronizado'
+      ? 'success'
+      : resumen.estadoSincronizacion === 'conflicto'
+        ? 'warning'
+        : 'neutral';
 
   return (
     <>
@@ -67,8 +76,8 @@ export function DashboardPage() {
           </h2>
           <p className="banner-description">
             {resumen.torneoActivo
-              ? `${resumen.torneoActivo.localidad} · Temporada ${resumen.torneoActivo.temporada}`
-              : 'La base local IndexedDB y el módulo de gestión de torneos se habilitarán en la Etapa 2. No se cargan datos ficticios.'}
+              ? `${resumen.torneoActivo.localidad || 'Sede sin definir'} · Temporada ${resumen.torneoActivo.temporada}`
+              : 'Cree o seleccione un torneo en el módulo Torneos para comenzar a cargar equipos, listas y planillas.'}
           </p>
         </div>
 
@@ -118,7 +127,7 @@ export function DashboardPage() {
               <h3 className="panel-title">Flujo de confección de planillas</h3>
               <p className="panel-subtitle">Secuencia operativa para mesa de control</p>
             </div>
-            <StatusBadge tone="info" label="Etapa 1 · Estructura base" />
+            <StatusBadge tone="success" label="Operativo · Local-First" />
           </div>
           <div className="panel-body">
             <ol className="workflow-list">
@@ -167,7 +176,13 @@ export function DashboardPage() {
                 <tr>
                   <th scope="row">Estado de sincronización</th>
                   <td>
-                    <StatusBadge tone="neutral" label="Pendiente de Etapa 7" />
+                    <StatusBadge
+                      tone={syncTone}
+                      label={
+                        SYNC_STATUS_LABELS[resumen.estadoSincronizacion] ??
+                        resumen.estadoSincronizacion
+                      }
+                    />
                   </td>
                 </tr>
                 <tr>
@@ -176,14 +191,21 @@ export function DashboardPage() {
                 </tr>
                 <tr>
                   <th scope="row">Almacenamiento local</th>
-                  <td>IndexedDB / Dexie.js (Etapa 2)</td>
+                  <td>IndexedDB / Dexie.js (Activo)</td>
                 </tr>
                 <tr>
                   <th scope="row">Motor PDF oficial</th>
-                  <td>pdf-lib · Formato A4 (Etapa 6)</td>
+                  <td>pdf-lib · Formato A4 (Activo)</td>
                 </tr>
               </tbody>
             </table>
+
+            <div className="form-actions" style={{ marginTop: '14px' }}>
+              <Link to="/sincronizacion" className="btn btn-secondary btn-sm">
+                <Cloud size={14} />
+                <span>Sincronización y respaldos JSON</span>
+              </Link>
+            </div>
 
             <div className="categories-block">
               <span className="metric-label">Categorías y ramas oficiales</span>
