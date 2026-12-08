@@ -77,10 +77,10 @@ Planillas-Newcom/
 ## Etapas de desarrollo
 
 - [x] **Etapa 1**: React + Vite + JavaScript, estructura de carpetas, diseño del dashboard, Git y GitHub Actions/Pages.
-- [ ] **Etapa 2**: IndexedDB (`Dexie.js`) y administración de torneos.
-- [ ] **Etapa 3**: Importación de listas de buena fe desde Excel.
-- [ ] **Etapa 4**: Administración de equipos y jugadores.
-- [ ] **Etapa 5**: Selección manual de partidos.
-- [ ] **Etapa 6**: Generador de planillas PDF sobre plantilla oficial.
-- [ ] **Etapa 7**: Supabase Auth, RLS, sincronización multidispositivo y respaldos JSON.
-- [ ] **Etapa 8**: PWA completa, funcionamiento offline y verificación final en GitHub Pages.
+- [x] **Etapa 2**: IndexedDB (`Dexie.js`) y administración de torneos.
+- [x] **Etapa 3**: Importación de listas de buena fe desde Excel.
+- [x] **Etapa 4**: Administración de equipos y jugadores.
+- [x] **Etapa 5**: Selección manual de partidos.
+- [x] **Etapa 6**: Generador de planillas PDF sobre plantilla oficial.
+- [x] **Etapa 7**: Supabase Auth, RLS, sincronización multidispositivo y respaldos JSON.
+- [x] **Etapa 8**: PWA completa, funcionamiento offline y verificación final en GitHub Pages.
