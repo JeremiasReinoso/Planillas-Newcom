@@ -1,18 +1,121 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { FileSpreadsheet, Upload, Check, Trash2, AlertTriangle } from 'lucide-react';
-import { db } from '@/database/db';
+import {
+  AlertTriangle,
+  Camera,
+  Check,
+  Eye,
+  FileSpreadsheet,
+  FileText,
+  Image as ImageIcon,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { db, generateSyncId } from '@/database/db';
 import {
   construirVistaPreviaImportacion,
   crearMapeoVacio,
   extraerFilasHoja,
   leerLibroExcel,
 } from '@/imports/excelParser';
+import {
+  detectarFilaEncabezado,
+  extraerFilasSeccion,
+  sugerirMapeoColumnas,
+} from '@/imports/tabularUtils';
 import { guardarEquipo } from '@/services/equiposService';
-import { eliminarListaBuenaFe, guardarListaBuenaFe } from '@/services/listasService';
+import {
+  eliminarListaBuenaFe,
+  guardarListaBuenaFe,
+  normalizarCuerpoTecnico,
+  validarJugadores,
+} from '@/services/listasService';
 import { CATEGORIAS_OFICIALES, RAMAS_OFICIALES } from '@/utils/constants';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AlertBanner } from '@/components/ui/AlertBanner';
+import { EquipoDestinoCard } from './EquipoDestinoCard';
+import { VisualPaperImportPanel } from './VisualPaperImportPanel';
+
+const ACCEPT_ALL = '.xlsx,.xls,.csv,.pdf,.docx,.doc,image/*';
+
+const ORIGIN_LABELS = {
+  excel: { label: 'Excel', tone: 'success' },
+  pdf: { label: 'PDF', tone: 'info' },
+  word: { label: 'Word', tone: 'info' },
+  foto: { label: 'Foto', tone: 'warning' },
+  manual: { label: 'Manual', tone: 'neutral' },
+};
+
+function crearFilaJugadorVacia() {
+  return {
+    id: generateSyncId(),
+    dorsal: '',
+    apellidoNombre: '',
+    dni: '',
+    esCapitan: false,
+    esLibero: false,
+  };
+}
+
+function detectarTipoArchivo(file) {
+  const name = String(file?.name ?? '').toLowerCase();
+  const type = String(file?.type ?? '').toLowerCase();
+
+  if (
+    type.startsWith('image/') ||
+    /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(name)
+  ) {
+    return 'foto';
+  }
+  if (type === 'application/pdf' || /\.pdf$/i.test(name)) {
+    return 'pdf';
+  }
+  if (
+    type.includes('wordprocessingml') ||
+    type === 'application/msword' ||
+    /\.(docx|doc)$/i.test(name)
+  ) {
+    return 'word';
+  }
+  if (
+    type.includes('spreadsheet') ||
+    type.includes('excel') ||
+    type === 'text/csv' ||
+    /\.(xlsx|xls|csv|ods)$/i.test(name)
+  ) {
+    return 'excel';
+  }
+  return null;
+}
+
+const INITIAL_TABULAR = {
+  mode: 'idle',
+  sourceType: '',
+  fileName: '',
+  sourceFile: null,
+  sheetNames: [],
+  workbook: null,
+  sections: null,
+  selectedSheet: '',
+  rows: [],
+  headerRowIndex: 0,
+  mapping: crearMapeoVacio(),
+};
+
+const INITIAL_VISUAL = {
+  images: [],
+  activeImageIndex: 0,
+  jugadores: [],
+  cuerpoTecnico: [],
+  ocrRunning: false,
+  ocrProgress: null,
+  ocrRawText: '',
+  ocrWarnings: [],
+  saveAttachment: true,
+};
 
 export function ListasBuenaFePage() {
   const torneos = useLiveQuery(() => db.torneos.toArray(), []) ?? [];
@@ -33,15 +136,13 @@ export function ListasBuenaFePage() {
       [torneoId]
     ) ?? [];
 
-  const [excelState, setExcelState] = useState({
-    fileName: '',
-    sheetNames: [],
-    workbook: null,
-    selectedSheet: '',
-    rows: [],
-    headerRowIndex: 0,
-    mapping: crearMapeoVacio(),
-  });
+  const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+
+  const [importState, setImportState] = useState(INITIAL_TABULAR);
+  const [visualState, setVisualState] = useState(INITIAL_VISUAL);
+  const [isDragging, setIsDragging] = useState(false);
+  const [loadingFile, setLoadingFile] = useState(false);
 
   const [destinoEquipo, setDestinoEquipo] = useState({
     modo: 'nuevo',
@@ -54,8 +155,18 @@ export function ListasBuenaFePage() {
 
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [attachmentPreview, setAttachmentPreview] = useState(null);
 
-  const headerRow = excelState.rows[excelState.headerRowIndex] ?? [];
+  useEffect(() => {
+    if (!attachmentPreview) return undefined;
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setAttachmentPreview(null);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [attachmentPreview]);
+
+  const headerRow = importState.rows[importState.headerRowIndex] ?? [];
 
   const columnOptions = useMemo(
     () =>
@@ -66,87 +177,311 @@ export function ListasBuenaFePage() {
     [headerRow]
   );
 
-  const preview = useMemo(() => {
-    if (!excelState.workbook || excelState.rows.length === 0) {
+  const tabularPreview = useMemo(() => {
+    if (importState.mode !== 'tabular' || importState.rows.length === 0) {
       return null;
     }
     return construirVistaPreviaImportacion({
-      rows: excelState.rows,
-      headerRowIndex: excelState.headerRowIndex,
-      mapping: excelState.mapping,
+      rows: importState.rows,
+      headerRowIndex: importState.headerRowIndex,
+      mapping: importState.mapping,
     });
-  }, [excelState.workbook, excelState.rows, excelState.headerRowIndex, excelState.mapping]);
+  }, [importState.mode, importState.rows, importState.headerRowIndex, importState.mapping]);
 
-  const handleFileChange = async (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const visualValidation = useMemo(() => {
+    if (importState.mode !== 'visual') {
+      return { jugadores: [], errores: [], advertencias: [] };
+    }
+    const nonEmpty = visualState.jugadores.filter(
+      (j) =>
+        String(j.apellidoNombre ?? '').trim() !== '' ||
+        String(j.dorsal ?? '').trim() !== '' ||
+        String(j.dni ?? '').trim() !== ''
+    );
+
+    if (nonEmpty.length === 0) {
+      return {
+        jugadores: [],
+        errores: ['Agregue al menos un jugador en la nómina antes de guardar.'],
+        advertencias: [],
+      };
+    }
+
+    const { jugadores, errores } = validarJugadores(nonEmpty);
+    const advertencias = [];
+    if (jugadores.length > 14) {
+      advertencias.push(
+        `La lista contiene ${jugadores.length} jugadores; la planilla oficial estándar contempla hasta 14 casilleros.`
+      );
+    }
+    return { jugadores, errores, advertencias };
+  }, [importState.mode, visualState.jugadores]);
+
+  const resetImporter = () => {
+    setImportState(INITIAL_TABULAR);
+    setVisualState(INITIAL_VISUAL);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+  };
+
+  const prefillTeamNameFromFile = (fileName) => {
+    const baseName = String(fileName ?? '')
+      .replace(/\.[^.]+$/, '')
+      .replace(/[_-]+/g, ' ')
+      .trim();
+    if (!baseName) return;
+    setDestinoEquipo((prev) => ({
+      ...prev,
+      nombreEquipo: prev.nombreEquipo || baseName,
+    }));
+  };
+
+  const processSelectedFiles = async (fileList) => {
+    const files = Array.from(fileList ?? []).filter(Boolean);
+    if (files.length === 0) return;
+
+    const firstFile = files[0];
+    const tipo = detectarTipoArchivo(firstFile);
+
+    if (!tipo) {
+      setFeedback({
+        tone: 'danger',
+        message:
+          'Formato no compatible. Use Excel (.xlsx, .xls, .csv), PDF (.pdf), Word (.docx) o una foto (.jpg, .png, .webp).',
+      });
+      return;
+    }
 
     setFeedback(null);
+    setLoadingFile(true);
+
     try {
-      const { fileName, sheetNames, workbook } = await leerLibroExcel(file);
-      if (sheetNames.length === 0) {
-        throw new Error('El archivo Excel no contiene hojas legibles.');
+      if (tipo === 'foto') {
+        const { procesarImagenParaLista } = await import('@/imports/imageOcrParser');
+        const imageFiles = files.filter((f) => detectarTipoArchivo(f) === 'foto');
+        const processed = await Promise.all(
+          imageFiles.map((imgFile) => procesarImagenParaLista(imgFile))
+        );
+
+        setImportState({
+          ...INITIAL_TABULAR,
+          mode: 'visual',
+          sourceType: 'foto',
+          fileName:
+            processed.length > 1
+              ? `${processed[0].fileName} (+${processed.length - 1})`
+              : processed[0].fileName,
+          sourceFile: firstFile,
+        });
+
+        setVisualState({
+          ...INITIAL_VISUAL,
+          images: processed,
+          activeImageIndex: 0,
+          jugadores: [crearFilaJugadorVacia(), crearFilaJugadorVacia(), crearFilaJugadorVacia()],
+          cuerpoTecnico: [],
+          saveAttachment: true,
+        });
+
+        prefillTeamNameFromFile(firstFile.name);
+        setFeedback({
+          tone: 'info',
+          message:
+            'Foto cargada. Podés tocar "Leer texto automáticamente (OCR)" o cargar/corregir los datos mirando la imagen al lado.',
+        });
+        return;
       }
 
-      const firstSheet = sheetNames[0];
-      const { rows, suggestedHeaderIndex, suggestedMapping } = extraerFilasHoja(
-        workbook,
-        firstSheet
-      );
+      if (tipo === 'excel') {
+        const { fileName, sheetNames, workbook } = await leerLibroExcel(firstFile);
+        if (sheetNames.length === 0) {
+          throw new Error('El archivo Excel no contiene hojas legibles.');
+        }
 
-      setExcelState({
-        fileName,
-        sheetNames,
-        workbook,
-        selectedSheet: firstSheet,
-        rows,
-        headerRowIndex: suggestedHeaderIndex,
-        mapping: suggestedMapping,
-      });
+        const firstSheet = sheetNames[0];
+        const { rows, suggestedHeaderIndex, suggestedMapping } = extraerFilasHoja(
+          workbook,
+          firstSheet
+        );
 
-      const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-      setDestinoEquipo((prev) => ({
-        ...prev,
-        nombreEquipo: prev.nombreEquipo || baseName,
-      }));
+        setVisualState(INITIAL_VISUAL);
+        setImportState({
+          mode: 'tabular',
+          sourceType: 'excel',
+          fileName,
+          sourceFile: firstFile,
+          sheetNames,
+          workbook,
+          sections: null,
+          selectedSheet: firstSheet,
+          rows,
+          headerRowIndex: suggestedHeaderIndex,
+          mapping: suggestedMapping,
+        });
+        prefillTeamNameFromFile(fileName);
+        return;
+      }
+
+      if (tipo === 'word') {
+        const { leerDocumentoWord } = await import('@/imports/wordParser');
+        const result = await leerDocumentoWord(firstFile);
+        const firstSection = result.sheetNames[0];
+        const { rows, suggestedHeaderIndex, suggestedMapping } = extraerFilasSeccion(
+          result.sheets,
+          firstSection
+        );
+
+        setVisualState(INITIAL_VISUAL);
+        setImportState({
+          mode: 'tabular',
+          sourceType: 'word',
+          fileName: result.fileName,
+          sourceFile: firstFile,
+          sheetNames: result.sheetNames,
+          workbook: null,
+          sections: result.sheets,
+          selectedSheet: firstSection,
+          rows,
+          headerRowIndex: suggestedHeaderIndex,
+          mapping: suggestedMapping,
+        });
+        prefillTeamNameFromFile(result.fileName);
+        return;
+      }
+
+      if (tipo === 'pdf') {
+        const { leerDocumentoPdf } = await import('@/imports/pdfParser');
+        const result = await leerDocumentoPdf(firstFile);
+
+        if (result.kind === 'scanned-pdf') {
+          setImportState({
+            ...INITIAL_TABULAR,
+            mode: 'visual',
+            sourceType: 'pdf',
+            fileName: result.fileName,
+            sourceFile: firstFile,
+          });
+          setVisualState({
+            ...INITIAL_VISUAL,
+            images: result.images,
+            activeImageIndex: 0,
+            jugadores: [crearFilaJugadorVacia(), crearFilaJugadorVacia(), crearFilaJugadorVacia()],
+            cuerpoTecnico: [],
+            saveAttachment: true,
+          });
+          prefillTeamNameFromFile(result.fileName);
+          setFeedback({
+            tone: 'warning',
+            message:
+              'Este PDF parece estar escaneado o como imagen. Podés usar el lector OCR o transcribir la nómina mirando las páginas.',
+          });
+          return;
+        }
+
+        const firstSection = result.sheetNames[0];
+        const { rows, suggestedHeaderIndex, suggestedMapping } = extraerFilasSeccion(
+          result.sheets,
+          firstSection
+        );
+
+        setVisualState(INITIAL_VISUAL);
+        setImportState({
+          mode: 'tabular',
+          sourceType: 'pdf',
+          fileName: result.fileName,
+          sourceFile: firstFile,
+          sheetNames: result.sheetNames,
+          workbook: null,
+          sections: result.sheets,
+          selectedSheet: firstSection,
+          rows,
+          headerRowIndex: suggestedHeaderIndex,
+          mapping: suggestedMapping,
+        });
+        prefillTeamNameFromFile(result.fileName);
+      }
     } catch (err) {
       setFeedback({
         tone: 'danger',
-        message: err?.message || 'No se pudo analizar el archivo Excel.',
+        message: err?.message || 'No se pudo analizar el archivo seleccionado.',
       });
+    } finally {
+      setLoadingFile(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (cameraInputRef.current) cameraInputRef.current.value = '';
     }
   };
 
+  const handleFileInputChange = (event) => {
+    processSelectedFiles(event.target.files);
+  };
+
+  const handleDrop = (event) => {
+    event.preventDefault();
+    setIsDragging(false);
+    processSelectedFiles(event.dataTransfer?.files);
+  };
+
   const handleSheetChange = (sheetName) => {
-    if (!excelState.workbook) return;
-    const { rows, suggestedHeaderIndex, suggestedMapping } = extraerFilasHoja(
-      excelState.workbook,
-      sheetName
-    );
-    setExcelState((prev) => ({
-      ...prev,
-      selectedSheet: sheetName,
-      rows,
-      headerRowIndex: suggestedHeaderIndex,
-      mapping: suggestedMapping,
-    }));
+    if (importState.workbook) {
+      const { rows, suggestedHeaderIndex, suggestedMapping } = extraerFilasHoja(
+        importState.workbook,
+        sheetName
+      );
+      setImportState((prev) => ({
+        ...prev,
+        selectedSheet: sheetName,
+        rows,
+        headerRowIndex: suggestedHeaderIndex,
+        mapping: suggestedMapping,
+      }));
+      return;
+    }
+
+    if (importState.sections) {
+      const { rows, suggestedHeaderIndex, suggestedMapping } = extraerFilasSeccion(
+        importState.sections,
+        sheetName
+      );
+      setImportState((prev) => ({
+        ...prev,
+        selectedSheet: sheetName,
+        rows,
+        headerRowIndex: suggestedHeaderIndex,
+        mapping: suggestedMapping,
+      }));
+    }
   };
 
   const handleHeaderRowChange = (newIndex) => {
     const idx = Math.max(0, Number(newIndex) || 0);
-    const { suggestedMapping } = excelState.workbook
-      ? extraerFilasHoja(excelState.workbook, excelState.selectedSheet)
-      : { suggestedMapping: excelState.mapping };
+    setImportState((prev) => {
+      const targetRow = prev.rows[idx];
+      const suggestedMapping = targetRow
+        ? sugerirMapeoColumnas(targetRow)
+        : prev.mapping;
+      return {
+        ...prev,
+        headerRowIndex: idx,
+        mapping: suggestedMapping,
+      };
+    });
+  };
 
-    setExcelState((prev) => ({
-      ...prev,
-      headerRowIndex: idx,
-      mapping: prev.rows[idx] ? suggestedMapping : prev.mapping,
-    }));
+  const handleAutoDetectHeader = () => {
+    setImportState((prev) => {
+      const idx = detectarFilaEncabezado(prev.rows);
+      const suggestedMapping = sugerirMapeoColumnas(prev.rows[idx] ?? []);
+      return {
+        ...prev,
+        headerRowIndex: idx,
+        mapping: suggestedMapping,
+      };
+    });
   };
 
   const handleMappingChange = (field, value) => {
-    setExcelState((prev) => ({
+    setImportState((prev) => ({
       ...prev,
       mapping: {
         ...prev.mapping,
@@ -154,6 +489,164 @@ export function ListasBuenaFePage() {
       },
     }));
   };
+
+  const handleSwitchTabularToManualEdit = () => {
+    if (!tabularPreview) return;
+    setVisualState({
+      ...INITIAL_VISUAL,
+      images: [],
+      jugadores:
+        tabularPreview.jugadores.length > 0
+          ? tabularPreview.jugadores
+          : [crearFilaJugadorVacia()],
+      cuerpoTecnico: tabularPreview.cuerpoTecnico,
+      saveAttachment: false,
+    });
+    setImportState((prev) => ({
+      ...prev,
+      mode: 'visual',
+    }));
+  };
+
+  const handleSwitchPdfToVisualOcr = async () => {
+    if (!importState.sourceFile) return;
+    setLoadingFile(true);
+    setFeedback(null);
+    try {
+      const { renderizarPaginasPdfComoImagenes } = await import('@/imports/pdfParser');
+      const { images } = await renderizarPaginasPdfComoImagenes(importState.sourceFile, 5);
+      if (images.length === 0) {
+        throw new Error('No se pudieron renderizar las páginas del PDF.');
+      }
+      setVisualState({
+        ...INITIAL_VISUAL,
+        images,
+        activeImageIndex: 0,
+        jugadores:
+          tabularPreview?.jugadores?.length > 0
+            ? tabularPreview.jugadores
+            : [crearFilaJugadorVacia(), crearFilaJugadorVacia()],
+        cuerpoTecnico: tabularPreview?.cuerpoTecnico ?? [],
+        saveAttachment: true,
+      });
+      setImportState((prev) => ({
+        ...prev,
+        mode: 'visual',
+      }));
+    } catch (err) {
+      setFeedback({
+        tone: 'danger',
+        message: err?.message || 'No se pudo convertir el PDF a imágenes.',
+      });
+    } finally {
+      setLoadingFile(false);
+    }
+  };
+
+  const handleRotateImage = async (degrees) => {
+    const idx = visualState.activeImageIndex;
+    const current = visualState.images[idx];
+    if (!current) return;
+
+    try {
+      const { rotarImagenDataUrl } = await import('@/imports/imageOcrParser');
+      const rotated = await rotarImagenDataUrl(current.dataUrl, degrees);
+      setVisualState((prev) => ({
+        ...prev,
+        images: prev.images.map((img, i) => (i === idx ? { ...img, ...rotated } : img)),
+      }));
+    } catch {
+      setFeedback({ tone: 'danger', message: 'No se pudo rotar la imagen.' });
+    }
+  };
+
+  const handleRunOcr = async (highContrast) => {
+    const current = visualState.images[visualState.activeImageIndex];
+    if (!current) return;
+
+    setFeedback(null);
+    setVisualState((prev) => ({
+      ...prev,
+      ocrRunning: true,
+      ocrProgress: { label: 'Iniciando motor OCR', progress: 5 },
+    }));
+
+    try {
+      const { ejecutarOcrImagen } = await import('@/imports/imageOcrParser');
+      const parsed = await ejecutarOcrImagen(current.dataUrl, {
+        highContrast,
+        onProgress: (prog) => {
+          setVisualState((prev) => ({ ...prev, ocrProgress: prog }));
+        },
+      });
+
+      setVisualState((prev) => {
+        const existingFilledPlayers = prev.jugadores.filter(
+          (j) =>
+            String(j.apellidoNombre ?? '').trim() !== '' ||
+            String(j.dorsal ?? '').trim() !== '' ||
+            String(j.dni ?? '').trim() !== ''
+        );
+
+        const nextJugadores =
+          parsed.jugadores.length > 0
+            ? existingFilledPlayers.length > 0 && prev.images.length > 1
+              ? [...existingFilledPlayers, ...parsed.jugadores]
+              : parsed.jugadores
+            : prev.jugadores.length > 0
+              ? prev.jugadores
+              : [crearFilaJugadorVacia()];
+
+        const nextStaff =
+          parsed.cuerpoTecnico.length > 0
+            ? existingFilledPlayers.length > 0 && prev.images.length > 1
+              ? [...prev.cuerpoTecnico, ...parsed.cuerpoTecnico]
+              : parsed.cuerpoTecnico
+            : prev.cuerpoTecnico;
+
+        return {
+          ...prev,
+          ocrRunning: false,
+          ocrProgress: null,
+          ocrRawText: parsed.rawText,
+          ocrWarnings: parsed.advertencias,
+          jugadores: nextJugadores,
+          cuerpoTecnico: nextStaff,
+        };
+      });
+
+      if (parsed.jugadores.length === 0) {
+        setFeedback({
+          tone: 'warning',
+          message:
+            'El OCR leyó texto pero no pudo separar jugadores automáticamente. Revisá "Ver texto crudo detectado" o completá la tabla manualmente mirando la foto.',
+        });
+      } else {
+        setFeedback({
+          tone: 'success',
+          message: `OCR completado: se detectaron ${parsed.jugadores.length} jugador(es) y ${parsed.cuerpoTecnico.length} oficial(es). Revisalos antes de guardar.`,
+        });
+      }
+    } catch (err) {
+      setVisualState((prev) => ({
+        ...prev,
+        ocrRunning: false,
+        ocrProgress: null,
+      }));
+      setFeedback({
+        tone: 'warning',
+        message: err?.message || 'No se pudo completar el reconocimiento OCR.',
+      });
+    }
+  };
+
+  const activeErrors =
+    importState.mode === 'tabular'
+      ? tabularPreview?.errores ?? ['Cargue un archivo válido primero.']
+      : visualValidation.errores;
+
+  const canConfirmImport =
+    importState.mode !== 'idle' && !saving && !visualState.ocrRunning && activeErrors.length === 0;
 
   const handleConfirmImport = async () => {
     if (!torneoId) {
@@ -163,12 +656,34 @@ export function ListasBuenaFePage() {
       });
       return;
     }
-    if (!preview || preview.errores.length > 0) {
+
+    if (activeErrors.length > 0) {
       setFeedback({
         tone: 'danger',
-        message: preview?.errores[0] || 'Corrija los errores de la vista previa antes de guardar.',
+        message: activeErrors[0] || 'Corrija los errores antes de guardar.',
       });
       return;
+    }
+
+    const jugadoresFinal =
+      importState.mode === 'tabular' ? tabularPreview.jugadores : visualValidation.jugadores;
+    const cuerpoTecnicoFinal =
+      importState.mode === 'tabular'
+        ? tabularPreview.cuerpoTecnico
+        : normalizarCuerpoTecnico(visualState.cuerpoTecnico);
+
+    let archivoAdjunto = null;
+    if (importState.mode === 'visual' && visualState.saveAttachment) {
+      const img = visualState.images[visualState.activeImageIndex] ?? visualState.images[0];
+      if (img?.dataUrl) {
+        archivoAdjunto = {
+          dataUrl: img.dataUrl,
+          nombre: importState.fileName,
+          mimeType: img.mimeType || 'image/jpeg',
+          width: img.width,
+          height: img.height,
+        };
+      }
     }
 
     setSaving(true);
@@ -193,15 +708,24 @@ export function ListasBuenaFePage() {
       await guardarListaBuenaFe({
         torneoId,
         equipoId: equipoIdFinal,
-        nombreArchivo: excelState.fileName,
-        jugadores: preview.jugadores,
-        cuerpoTecnico: preview.cuerpoTecnico,
+        nombreArchivo: importState.fileName,
+        tipoOrigen: importState.sourceType || 'manual',
+        archivoAdjunto,
+        jugadores: jugadoresFinal,
+        cuerpoTecnico: cuerpoTecnicoFinal,
       });
 
       setFeedback({
         tone: 'success',
-        message: `Lista de buena fe guardada con ${preview.jugadores.length} jugador(es) y ${preview.cuerpoTecnico.length} oficial(es).`,
+        message: `Lista de buena fe guardada con ${jugadoresFinal.length} jugador(es) y ${cuerpoTecnicoFinal.length} oficial(es).`,
       });
+
+      resetImporter();
+      setDestinoEquipo((prev) => ({
+        ...prev,
+        nombreEquipo: '',
+        localidad: '',
+      }));
     } catch (err) {
       setFeedback({
         tone: 'danger',
@@ -229,6 +753,8 @@ export function ListasBuenaFePage() {
     return map;
   }, [equipos]);
 
+  const originInfo = ORIGIN_LABELS[importState.sourceType] ?? ORIGIN_LABELS.manual;
+
   return (
     <div className="page-stack">
       <AlertBanner
@@ -244,19 +770,19 @@ export function ListasBuenaFePage() {
         />
       ) : null}
 
-      <section className="panel" aria-label="Importador Excel de listas de buena fe">
+      <section className="panel" aria-label="Importador de listas de buena fe">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Importador flexible desde Excel (SheetJS)</h2>
+            <h2 className="panel-title">Importador de listas de buena fe</h2>
             <p className="panel-subtitle">
-              Analiza hojas .xlsx, .xls o .csv, permite mapear columnas y valida antes de guardar
+              Admite Excel (.xlsx, .xls, .csv), PDF, Word (.docx) o foto de lista en papel
             </p>
           </div>
           <FileSpreadsheet size={18} color="var(--color-text-muted)" aria-hidden="true" />
         </div>
 
         <div className="panel-body page-stack">
-          <div className="form-grid form-grid--3">
+          <div className="form-grid">
             <div className="form-field">
               <label htmlFor="import-torneo" className="form-label">
                 Torneo destino
@@ -275,62 +801,184 @@ export function ListasBuenaFePage() {
               </select>
             </div>
 
-            <div className="form-field">
-              <label htmlFor="import-file" className="form-label">
-                Archivo Excel (.xlsx, .xls, .csv)
-              </label>
-              <input
-                id="import-file"
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                className="form-input"
-                onChange={handleFileChange}
-              />
-            </div>
-
-            <div className="form-field">
-              <label htmlFor="import-sheet" className="form-label">
-                Hoja del libro
-              </label>
-              <select
-                id="import-sheet"
-                className="form-select"
-                value={excelState.selectedSheet}
-                onChange={(e) => handleSheetChange(e.target.value)}
-                disabled={excelState.sheetNames.length === 0}
-              >
-                {excelState.sheetNames.length === 0 ? (
-                  <option value="">Cargue un archivo primero</option>
-                ) : (
-                  excelState.sheetNames.map((name) => (
+            {importState.mode === 'tabular' ? (
+              <div className="form-field">
+                <label htmlFor="import-sheet" className="form-label">
+                  {importState.sourceType === 'pdf'
+                    ? 'Página del PDF'
+                    : importState.sourceType === 'word'
+                      ? 'Tabla o sección del Word'
+                      : 'Hoja del libro'}
+                </label>
+                <select
+                  id="import-sheet"
+                  className="form-select"
+                  value={importState.selectedSheet}
+                  onChange={(e) => handleSheetChange(e.target.value)}
+                  disabled={importState.sheetNames.length === 0}
+                >
+                  {importState.sheetNames.map((name) => (
                     <option key={name} value={name}>
                       {name}
                     </option>
-                  ))
-                )}
-              </select>
-            </div>
+                  ))}
+                </select>
+              </div>
+            ) : null}
           </div>
 
-          {excelState.rows.length > 0 ? (
+          <input
+            ref={fileInputRef}
+            id="import-file"
+            type="file"
+            accept={ACCEPT_ALL}
+            multiple
+            onChange={handleFileInputChange}
+            style={{ display: 'none' }}
+          />
+          <input
+            ref={cameraInputRef}
+            id="import-camera"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleFileInputChange}
+            style={{ display: 'none' }}
+          />
+
+          {importState.mode === 'idle' ? (
+            <div
+              className={`import-dropzone ${isDragging ? 'is-dragging' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+            >
+              <Upload size={26} color="var(--color-accent)" aria-hidden="true" />
+              <div>
+                <strong style={{ fontSize: '0.96rem' }}>
+                  {loadingFile
+                    ? 'Analizando archivo...'
+                    : 'Arrastrá una lista aquí o elegí cómo cargarla'}
+                </strong>
+                <p
+                  style={{
+                    margin: '4px 0 0',
+                    fontSize: '0.84rem',
+                    color: 'var(--color-text-secondary)',
+                  }}
+                >
+                  Si entregan la lista en papel, sacale una foto directamente desde el celular o tablet.
+                </p>
+              </div>
+
+              <div className="import-dropzone-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={loadingFile}
+                >
+                  <Upload size={16} />
+                  <span>Seleccionar archivo o foto</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => cameraInputRef.current?.click()}
+                  disabled={loadingFile}
+                >
+                  <Camera size={16} />
+                  <span>Sacar foto (Cámara)</span>
+                </button>
+              </div>
+
+              <div className="format-pills" aria-label="Formatos compatibles">
+                <span className="format-pill">
+                  <FileSpreadsheet size={13} /> Excel / CSV
+                </span>
+                <span className="format-pill">
+                  <FileText size={13} /> PDF
+                </span>
+                <span className="format-pill">
+                  <FileText size={13} /> Word (.docx)
+                </span>
+                <span className="format-pill">
+                  <ImageIcon size={13} /> Foto (JPG, PNG, WEBP)
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="loaded-file-bar">
+              <div className="loaded-file-meta">
+                <StatusBadge tone={originInfo.tone} label={originInfo.label} />
+                <strong style={{ fontSize: '0.9rem' }}>{importState.fileName}</strong>
+              </div>
+              <div className="row-actions">
+                {importState.mode === 'tabular' && importState.sourceType === 'pdf' ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleSwitchPdfToVisualOcr}
+                    disabled={loadingFile}
+                  >
+                    <ImageIcon size={14} />
+                    <span>Ver PDF como imagen / OCR</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={loadingFile || visualState.ocrRunning}
+                >
+                  <Upload size={14} />
+                  <span>Cambiar archivo</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={resetImporter}
+                  disabled={loadingFile || visualState.ocrRunning}
+                >
+                  <RotateCcw size={14} />
+                  <span>Limpiar</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {importState.mode === 'tabular' && importState.rows.length > 0 ? (
             <>
               <div className="form-grid form-grid--3">
                 <div className="form-field">
                   <label htmlFor="header-row-select" className="form-label">
                     Fila de encabezados
                   </label>
-                  <select
-                    id="header-row-select"
-                    className="form-select"
-                    value={excelState.headerRowIndex}
-                    onChange={(e) => handleHeaderRowChange(e.target.value)}
-                  >
-                    {excelState.rows.slice(0, 20).map((row, idx) => (
-                      <option key={idx} value={idx}>
-                        Fila {idx + 1}: {row.filter(Boolean).slice(0, 4).join(' | ') || '(vacía)'}
-                      </option>
-                    ))}
-                  </select>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <select
+                      id="header-row-select"
+                      className="form-select"
+                      value={importState.headerRowIndex}
+                      onChange={(e) => handleHeaderRowChange(e.target.value)}
+                    >
+                      {importState.rows.slice(0, 20).map((row, idx) => (
+                        <option key={idx} value={idx}>
+                          Fila {idx + 1}: {row.filter(Boolean).slice(0, 4).join(' | ') || '(vacía)'}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleAutoDetectHeader}
+                      title="Detectar fila de encabezados automáticamente"
+                    >
+                      Auto
+                    </button>
+                  </div>
                 </div>
 
                 <div className="form-field">
@@ -340,7 +988,7 @@ export function ListasBuenaFePage() {
                   <select
                     id="map-apellido-nombre"
                     className="form-select"
-                    value={excelState.mapping.apellidoNombreCol}
+                    value={importState.mapping.apellidoNombreCol}
                     onChange={(e) => handleMappingChange('apellidoNombreCol', e.target.value)}
                   >
                     <option value={-1}>No usar (o usar columnas separadas)</option>
@@ -359,7 +1007,7 @@ export function ListasBuenaFePage() {
                   <select
                     id="map-dorsal"
                     className="form-select"
-                    value={excelState.mapping.dorsalCol}
+                    value={importState.mapping.dorsalCol}
                     onChange={(e) => handleMappingChange('dorsalCol', e.target.value)}
                   >
                     <option value={-1}>Sin columna de dorsal</option>
@@ -378,7 +1026,7 @@ export function ListasBuenaFePage() {
                   <select
                     id="map-apellido"
                     className="form-select"
-                    value={excelState.mapping.apellidoCol}
+                    value={importState.mapping.apellidoCol}
                     onChange={(e) => handleMappingChange('apellidoCol', e.target.value)}
                   >
                     <option value={-1}>No aplica</option>
@@ -397,7 +1045,7 @@ export function ListasBuenaFePage() {
                   <select
                     id="map-nombre"
                     className="form-select"
-                    value={excelState.mapping.nombreCol}
+                    value={importState.mapping.nombreCol}
                     onChange={(e) => handleMappingChange('nombreCol', e.target.value)}
                   >
                     <option value={-1}>No aplica</option>
@@ -416,7 +1064,7 @@ export function ListasBuenaFePage() {
                   <select
                     id="map-dni"
                     className="form-select"
-                    value={excelState.mapping.dniCol}
+                    value={importState.mapping.dniCol}
                     onChange={(e) => handleMappingChange('dniCol', e.target.value)}
                   >
                     <option value={-1}>Sin columna DNI</option>
@@ -435,7 +1083,7 @@ export function ListasBuenaFePage() {
                   <select
                     id="map-rol"
                     className="form-select"
-                    value={excelState.mapping.rolCol}
+                    value={importState.mapping.rolCol}
                     onChange={(e) => handleMappingChange('rolCol', e.target.value)}
                   >
                     <option value={-1}>Sin columna de rol</option>
@@ -454,7 +1102,7 @@ export function ListasBuenaFePage() {
                   <select
                     id="map-capitan"
                     className="form-select"
-                    value={excelState.mapping.capitanCol}
+                    value={importState.mapping.capitanCol}
                     onChange={(e) => handleMappingChange('capitanCol', e.target.value)}
                   >
                     <option value={-1}>Sin columna de capitán</option>
@@ -473,7 +1121,7 @@ export function ListasBuenaFePage() {
                   <select
                     id="map-libero"
                     className="form-select"
-                    value={excelState.mapping.liberoCol}
+                    value={importState.mapping.liberoCol}
                     onChange={(e) => handleMappingChange('liberoCol', e.target.value)}
                   >
                     <option value={-1}>Sin columna de líbero</option>
@@ -486,151 +1134,18 @@ export function ListasBuenaFePage() {
                 </div>
               </div>
 
-              <div className="panel" style={{ backgroundColor: '#fbfcfd' }}>
-                <div className="panel-header">
-                  <div>
-                    <h3 className="panel-title">Equipo destino de esta lista</h3>
-                    <p className="panel-subtitle">
-                      Vincule a un equipo existente o cree uno nuevo en el torneo seleccionado
-                    </p>
-                  </div>
-                </div>
-                <div className="panel-body form-grid form-grid--3">
-                  <div className="form-field">
-                    <label htmlFor="destino-modo" className="form-label">
-                      Modo de asignación
-                    </label>
-                    <select
-                      id="destino-modo"
-                      className="form-select"
-                      value={destinoEquipo.modo}
-                      onChange={(e) =>
-                        setDestinoEquipo((prev) => ({ ...prev, modo: e.target.value }))
-                      }
-                    >
-                      <option value="nuevo">Crear equipo nuevo</option>
-                      <option value="existente" disabled={equipos.length === 0}>
-                        Asociar a equipo existente ({equipos.length})
-                      </option>
-                    </select>
-                  </div>
+              <EquipoDestinoCard
+                destinoEquipo={destinoEquipo}
+                onChange={setDestinoEquipo}
+                equipos={equipos}
+              />
 
-                  {destinoEquipo.modo === 'existente' ? (
-                    <div className="form-field" style={{ gridColumn: 'span 2' }}>
-                      <label htmlFor="destino-equipo-id" className="form-label">
-                        Equipo existente
-                      </label>
-                      <select
-                        id="destino-equipo-id"
-                        className="form-select"
-                        value={destinoEquipo.equipoExistenteId}
-                        onChange={(e) =>
-                          setDestinoEquipo((prev) => ({
-                            ...prev,
-                            equipoExistenteId: e.target.value,
-                          }))
-                        }
-                      >
-                        <option value="">Seleccionar equipo...</option>
-                        {equipos.map((eq) => (
-                          <option key={eq.id} value={eq.id}>
-                            {eq.nombre} · {eq.categoria} · {eq.rama}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="form-field">
-                        <label htmlFor="destino-nombre" className="form-label">
-                          Nombre del equipo *
-                        </label>
-                        <input
-                          id="destino-nombre"
-                          type="text"
-                          className="form-input"
-                          value={destinoEquipo.nombreEquipo}
-                          onChange={(e) =>
-                            setDestinoEquipo((prev) => ({
-                              ...prev,
-                              nombreEquipo: e.target.value,
-                            }))
-                          }
-                          placeholder="Ej: Los Cóndores"
-                        />
-                      </div>
-
-                      <div className="form-field">
-                        <label htmlFor="destino-categoria" className="form-label">
-                          Categoría *
-                        </label>
-                        <select
-                          id="destino-categoria"
-                          className="form-select"
-                          value={destinoEquipo.categoria}
-                          onChange={(e) =>
-                            setDestinoEquipo((prev) => ({
-                              ...prev,
-                              categoria: e.target.value,
-                            }))
-                          }
-                        >
-                          {CATEGORIAS_OFICIALES.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="form-field">
-                        <label htmlFor="destino-rama" className="form-label">
-                          Rama *
-                        </label>
-                        <select
-                          id="destino-rama"
-                          className="form-select"
-                          value={destinoEquipo.rama}
-                          onChange={(e) =>
-                            setDestinoEquipo((prev) => ({ ...prev, rama: e.target.value }))
-                          }
-                        >
-                          {RAMAS_OFICIALES.map((r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="form-field">
-                        <label htmlFor="destino-localidad" className="form-label">
-                          Localidad (opcional)
-                        </label>
-                        <input
-                          id="destino-localidad"
-                          type="text"
-                          className="form-input"
-                          value={destinoEquipo.localidad}
-                          onChange={(e) =>
-                            setDestinoEquipo((prev) => ({
-                              ...prev,
-                              localidad: e.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {preview ? (
+              {tabularPreview ? (
                 <div className="page-stack">
-                  {preview.errores.map((err) => (
+                  {tabularPreview.errores.map((err) => (
                     <AlertBanner key={err} tone="danger" message={err} />
                   ))}
-                  {preview.advertencias.map((adv) => (
+                  {tabularPreview.advertencias.map((adv) => (
                     <AlertBanner key={adv} tone="warning" message={adv} />
                   ))}
 
@@ -639,12 +1154,20 @@ export function ListasBuenaFePage() {
                       <div className="panel-header">
                         <div>
                           <h3 className="panel-title">
-                            Vista previa de jugadores ({preview.jugadores.length})
+                            Vista previa de jugadores ({tabularPreview.jugadores.length})
                           </h3>
                           <p className="panel-subtitle">
                             Verifique dorsales, capitán y líbero antes de confirmar
                           </p>
                         </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={handleSwitchTabularToManualEdit}
+                        >
+                          <Pencil size={14} />
+                          <span>Editar filas</span>
+                        </button>
                       </div>
                       <div className="panel-body table-wrap">
                         <table className="data-table">
@@ -657,7 +1180,7 @@ export function ListasBuenaFePage() {
                             </tr>
                           </thead>
                           <tbody>
-                            {preview.jugadores.map((j) => (
+                            {tabularPreview.jugadores.map((j) => (
                               <tr key={j.id}>
                                 <td className="tabular-nums">{j.dorsal || '—'}</td>
                                 <td>{j.apellidoNombre}</td>
@@ -679,15 +1202,16 @@ export function ListasBuenaFePage() {
                       <div className="panel-header">
                         <div>
                           <h3 className="panel-title">
-                            Cuerpo técnico detectado ({preview.cuerpoTecnico.length})
+                            Cuerpo técnico detectado ({tabularPreview.cuerpoTecnico.length})
                           </h3>
                           <p className="panel-subtitle">DT, AT, PF, Médico u otros responsables</p>
                         </div>
                       </div>
                       <div className="panel-body">
-                        {preview.cuerpoTecnico.length === 0 ? (
+                        {tabularPreview.cuerpoTecnico.length === 0 ? (
                           <div className="empty-state">
-                            No se detectaron oficiales técnicos en esta hoja (puede agregarlos luego desde Equipos).
+                            No se detectaron oficiales técnicos en este archivo (puede agregarlos
+                            manualmente o desde Equipos).
                           </div>
                         ) : (
                           <div className="table-wrap">
@@ -700,7 +1224,7 @@ export function ListasBuenaFePage() {
                                 </tr>
                               </thead>
                               <tbody>
-                                {preview.cuerpoTecnico.map((ct) => (
+                                {tabularPreview.cuerpoTecnico.map((ct) => (
                                   <tr key={ct.id}>
                                     <td>
                                       <StatusBadge tone="neutral" label={ct.rol} />
@@ -719,14 +1243,15 @@ export function ListasBuenaFePage() {
                             type="button"
                             className="btn btn-primary"
                             onClick={handleConfirmImport}
-                            disabled={saving || preview.errores.length > 0}
+                            disabled={!canConfirmImport}
                           >
                             <Check size={16} />
                             <span>Confirmar e importar lista</span>
                           </button>
-                          {preview.errores.length > 0 ? (
+                          {tabularPreview.errores.length > 0 ? (
                             <span style={{ fontSize: '0.82rem', color: 'var(--color-danger)' }}>
-                              <AlertTriangle size={14} style={{ verticalAlign: 'middle' }} /> Corrija los errores para guardar
+                              <AlertTriangle size={14} style={{ verticalAlign: 'middle' }} /> Corrija
+                              los errores para guardar
                             </span>
                           ) : null}
                         </div>
@@ -736,12 +1261,71 @@ export function ListasBuenaFePage() {
                 </div>
               ) : null}
             </>
-          ) : (
-            <div className="empty-state">
-              <Upload size={22} style={{ marginBottom: '8px' }} />
-              <div>Seleccione un archivo Excel (.xlsx, .xls o .csv) para previsualizar y mapear sus columnas.</div>
+          ) : null}
+
+          {importState.mode === 'visual' ? (
+            <div className="page-stack">
+              <VisualPaperImportPanel
+                images={visualState.images}
+                activeImageIndex={visualState.activeImageIndex}
+                onSelectImageIndex={(idx) =>
+                  setVisualState((prev) => ({ ...prev, activeImageIndex: idx }))
+                }
+                onRotateImage={handleRotateImage}
+                jugadores={visualState.jugadores}
+                cuerpoTecnico={visualState.cuerpoTecnico}
+                onChangeJugadores={(updater) =>
+                  setVisualState((prev) => ({
+                    ...prev,
+                    jugadores:
+                      typeof updater === 'function' ? updater(prev.jugadores) : updater,
+                  }))
+                }
+                onChangeCuerpoTecnico={(updater) =>
+                  setVisualState((prev) => ({
+                    ...prev,
+                    cuerpoTecnico:
+                      typeof updater === 'function' ? updater(prev.cuerpoTecnico) : updater,
+                  }))
+                }
+                ocrRunning={visualState.ocrRunning}
+                ocrProgress={visualState.ocrProgress}
+                ocrRawText={visualState.ocrRawText}
+                ocrWarnings={visualState.ocrWarnings}
+                onRunOcr={handleRunOcr}
+                saveAttachment={visualState.saveAttachment}
+                onToggleSaveAttachment={(checked) =>
+                  setVisualState((prev) => ({ ...prev, saveAttachment: checked }))
+                }
+                validationErrors={visualValidation.errores}
+                validationWarnings={visualValidation.advertencias}
+              />
+
+              <EquipoDestinoCard
+                destinoEquipo={destinoEquipo}
+                onChange={setDestinoEquipo}
+                equipos={equipos}
+              />
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleConfirmImport}
+                  disabled={!canConfirmImport}
+                >
+                  <Check size={16} />
+                  <span>Confirmar e importar lista</span>
+                </button>
+                {visualValidation.errores.length > 0 ? (
+                  <span style={{ fontSize: '0.82rem', color: 'var(--color-danger)' }}>
+                    <AlertTriangle size={14} style={{ verticalAlign: 'middle' }} />{' '}
+                    {visualValidation.errores[0]}
+                  </span>
+                ) : null}
+              </div>
             </div>
-          )}
+          ) : null}
         </div>
       </section>
 
@@ -771,24 +1355,48 @@ export function ListasBuenaFePage() {
                 <tbody>
                   {listas.map((lista) => {
                     const eq = equipoPorId.get(lista.equipoId);
+                    const badge = ORIGIN_LABELS[lista.tipoOrigen] ?? null;
                     return (
                       <tr key={lista.id}>
                         <td>
                           <strong>{eq?.nombre ?? 'Equipo no encontrado'}</strong>
                         </td>
                         <td>{eq ? `${eq.categoria} · ${eq.rama}` : '—'}</td>
-                        <td>{lista.nombreArchivo || 'Carga manual'}</td>
+                        <td>
+                          <div className="row-actions">
+                            {badge ? <StatusBadge tone={badge.tone} label={badge.label} /> : null}
+                            <span>{lista.nombreArchivo || 'Carga manual'}</span>
+                          </div>
+                        </td>
                         <td className="tabular-nums">{lista.jugadores?.length ?? 0}</td>
                         <td className="tabular-nums">{lista.cuerpoTecnico?.length ?? 0}</td>
                         <td>
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-sm"
-                            onClick={() => handleDeleteLista(lista)}
-                            aria-label={`Eliminar lista de ${eq?.nombre ?? 'equipo'}`}
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          <div className="row-actions">
+                            {lista.archivoAdjunto?.dataUrl ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() =>
+                                  setAttachmentPreview({
+                                    equipo: eq?.nombre ?? 'Equipo',
+                                    ...lista.archivoAdjunto,
+                                  })
+                                }
+                                title="Ver foto o respaldo cargado"
+                              >
+                                <Eye size={14} />
+                                <span>Ver foto</span>
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => handleDeleteLista(lista)}
+                              aria-label={`Eliminar lista de ${eq?.nombre ?? 'equipo'}`}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -799,6 +1407,39 @@ export function ListasBuenaFePage() {
           )}
         </div>
       </section>
+
+      {attachmentPreview ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Respaldo visual de ${attachmentPreview.equipo}`}
+          onClick={() => setAttachmentPreview(null)}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="panel-header">
+              <div>
+                <h3 className="panel-title">Respaldo en papel · {attachmentPreview.equipo}</h3>
+                <p className="panel-subtitle">{attachmentPreview.nombre || 'Foto adjunta'}</p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setAttachmentPreview(null)}
+                aria-label="Cerrar vista de foto"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <img
+                src={attachmentPreview.dataUrl}
+                alt={`Foto de lista de buena fe de ${attachmentPreview.equipo}`}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
