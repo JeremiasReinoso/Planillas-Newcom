@@ -31,9 +31,9 @@ const FLUJO_OPERATIVO = [
   },
   {
     step: 2,
-    title: 'Importar listas de buena fe desde Excel',
+    title: 'Importar listas de buena fe (Excel, PDF, Word o foto)',
     description:
-      'Cargar cada equipo con validación de jugadores, dorsales, capitán, líbero y cuerpo técnico.',
+      'Cargar cada equipo desde planilla digital o foto en papel con validación de jugadores, dorsales, capitán, líbero y cuerpo técnico.',
     to: '/listas-buena-fe',
     cta: 'Ir a Listas',
   },
