@@ -7,17 +7,19 @@ import {
   FileSpreadsheet,
   CalendarDays,
   FileText,
+  Cloud,
   ClipboardCheck,
   X,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Panel principal', icon: LayoutDashboard },
-  { to: '/torneos', label: 'Torneos', icon: Trophy, stageTag: 'E2' },
-  { to: '/listas-buena-fe', label: 'Listas de buena fe', icon: FileSpreadsheet, stageTag: 'E3' },
-  { to: '/equipos', label: 'Equipos y jugadores', icon: Users, stageTag: 'E4' },
-  { to: '/partidos', label: 'Partidos', icon: CalendarDays, stageTag: 'E5' },
-  { to: '/planillas', label: 'Planillas PDF', icon: FileText, stageTag: 'E6' },
+  { to: '/torneos', label: 'Torneos', icon: Trophy },
+  { to: '/listas-buena-fe', label: 'Listas de buena fe', icon: FileSpreadsheet },
+  { to: '/equipos', label: 'Equipos y jugadores', icon: Users },
+  { to: '/partidos', label: 'Partidos', icon: CalendarDays },
+  { to: '/planillas', label: 'Planillas PDF', icon: FileText },
+  { to: '/sincronizacion', label: 'Sync y respaldos', icon: Cloud },
 ];
 
 export function Sidebar({ isOpen, onClose }) {
@@ -78,15 +80,14 @@ export function Sidebar({ isOpen, onClose }) {
                   <Icon size={18} strokeWidth={2} />
                   <span>{item.label}</span>
                 </span>
-                {item.stageTag ? <span className="sidebar-stage-tag">{item.stageTag}</span> : null}
               </NavLink>
             );
           })}
         </nav>
 
         <div className="sidebar-footer">
-          <strong>Etapa 1 · Base del sistema</strong>
-          <span>JavaScript ES6+ · Local-First · A4 PDF</span>
+          <strong>PWA · Local-First</strong>
+          <span>IndexedDB · Excel · A4 PDF · Supabase</span>
         </div>
       </aside>
     </>
