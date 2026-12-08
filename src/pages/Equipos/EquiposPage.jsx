@@ -223,7 +223,7 @@ export function EquiposPage() {
           </div>
           <Link to="/listas-buena-fe" className="btn btn-secondary btn-sm">
             <FileSpreadsheet size={15} />
-            <span>Importar desde Excel</span>
+            <span>Importar lista (Excel / PDF / Word / Foto)</span>
           </Link>
         </div>
         <div className="panel-body page-stack">
