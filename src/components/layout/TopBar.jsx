@@ -2,13 +2,7 @@ import { Menu, Wifi, WifiOff, RefreshCw } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 
-interface TopBarProps {
-  title: string;
-  subtitle: string;
-  onOpenMenu: () => void;
-}
-
-export function TopBar({ title, subtitle, onOpenMenu }: TopBarProps) {
+export function TopBar({ title, subtitle, onOpenMenu }) {
   const { isOnline } = useNetworkStatus();
 
   return (
@@ -36,7 +30,7 @@ export function TopBar({ title, subtitle, onOpenMenu }: TopBarProps) {
         />
         <StatusBadge
           tone="info"
-          label="Sync: Local (Etapa 6)"
+          label="Sync: Local (Etapa 7)"
           icon={<RefreshCw size={14} />}
         />
       </div>

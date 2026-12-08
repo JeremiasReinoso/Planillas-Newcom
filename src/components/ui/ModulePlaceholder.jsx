@@ -1,23 +1,8 @@
-import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
-interface ModulePlaceholderProps {
-  stage: string;
-  title: string;
-  description: string;
-  scope: string[];
-  icon: ReactNode;
-}
-
-export function ModulePlaceholder({
-  stage,
-  title,
-  description,
-  scope,
-  icon,
-}: ModulePlaceholderProps) {
+export function ModulePlaceholder({ stage, title, description, scope, icon }) {
   return (
     <section className="module-placeholder" aria-labelledby="module-placeholder-title">
       <div className="module-placeholder-icon" aria-hidden="true">

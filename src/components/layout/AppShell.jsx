@@ -1,14 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
-interface AppShellProps {
-  title: string;
-  subtitle: string;
-  children: ReactNode;
-}
-
-export function AppShell({ title, subtitle, children }: AppShellProps) {
+export function AppShell({ title, subtitle, children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (

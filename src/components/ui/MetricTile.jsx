@@ -1,13 +1,4 @@
-import type { ReactNode } from 'react';
-
-interface MetricTileProps {
-  label: string;
-  value: number | string;
-  hint: string;
-  icon: ReactNode;
-}
-
-export function MetricTile({ label, value, hint, icon }: MetricTileProps) {
+export function MetricTile({ label, value, hint, icon }) {
   return (
     <article className="metric-tile">
       <div className="metric-header">

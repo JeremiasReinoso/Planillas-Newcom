@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -7,31 +8,32 @@ import {
   CalendarDays,
   FileText,
   ClipboardCheck,
-  type LucideIcon,
+  X,
 } from 'lucide-react';
 
-interface NavItem {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  stageTag?: string;
-}
-
-const NAV_ITEMS: NavItem[] = [
+const NAV_ITEMS = [
   { to: '/', label: 'Panel principal', icon: LayoutDashboard },
   { to: '/torneos', label: 'Torneos', icon: Trophy, stageTag: 'E2' },
-  { to: '/equipos', label: 'Equipos', icon: Users, stageTag: 'E2' },
   { to: '/listas-buena-fe', label: 'Listas de buena fe', icon: FileSpreadsheet, stageTag: 'E3' },
-  { to: '/partidos', label: 'Partidos', icon: CalendarDays, stageTag: 'E4' },
-  { to: '/planillas', label: 'Planillas PDF', icon: FileText, stageTag: 'E5' },
+  { to: '/equipos', label: 'Equipos y jugadores', icon: Users, stageTag: 'E4' },
+  { to: '/partidos', label: 'Partidos', icon: CalendarDays, stageTag: 'E5' },
+  { to: '/planillas', label: 'Planillas PDF', icon: FileText, stageTag: 'E6' },
 ];
 
-interface SidebarProps {
-  isOpen: boolean;
-  onClose: () => void;
-}
+export function Sidebar({ isOpen, onClose }) {
+  useEffect(() => {
+    if (!isOpen) return undefined;
 
-export function Sidebar({ isOpen, onClose }: SidebarProps) {
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   return (
     <>
       <div
@@ -41,13 +43,23 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
       />
       <aside className={`sidebar ${isOpen ? 'is-open' : ''}`} aria-label="Navegación principal">
         <div className="sidebar-brand">
-          <div className="sidebar-logo" aria-hidden="true">
-            <ClipboardCheck size={20} strokeWidth={2.2} />
+          <div className="sidebar-brand-main">
+            <div className="sidebar-logo" aria-hidden="true">
+              <ClipboardCheck size={20} strokeWidth={2.2} />
+            </div>
+            <div>
+              <p className="sidebar-brand-title">Planillas Newcom</p>
+              <p className="sidebar-brand-subtitle">Mesa de Control Oficial</p>
+            </div>
           </div>
-          <div>
-            <p className="sidebar-brand-title">Planillas Newcom</p>
-            <p className="sidebar-brand-subtitle">Mesa de Control Oficial</p>
-          </div>
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            onClick={onClose}
+            aria-label="Cerrar menú de navegación"
+          >
+            <X size={18} />
+          </button>
         </div>
 
         <nav className="sidebar-nav">
@@ -74,7 +86,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
 
         <div className="sidebar-footer">
           <strong>Etapa 1 · Base del sistema</strong>
-          <span>Arquitectura Local-First · A4 PDF</span>
+          <span>JavaScript ES6+ · Local-First · A4 PDF</span>
         </div>
       </aside>
     </>

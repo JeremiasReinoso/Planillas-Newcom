@@ -1,16 +1,11 @@
 import { useEffect, useState } from 'react';
 
-export interface NetworkStatus {
-  isOnline: boolean;
-  lastChangedAt: string | null;
-}
-
 /**
  * Monitorea en tiempo real el estado de conexión del navegador
  * mediante los eventos nativos `online` y `offline`.
  */
-export function useNetworkStatus(): NetworkStatus {
-  const [status, setStatus] = useState<NetworkStatus>(() => ({
+export function useNetworkStatus() {
+  const [status, setStatus] = useState(() => ({
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
     lastChangedAt: null,
   }));

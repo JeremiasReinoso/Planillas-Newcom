@@ -62,9 +62,36 @@ textarea {
 .sidebar-brand {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   padding: 20px 20px 18px;
   border-bottom: 1px solid var(--color-border-sidebar);
+}
+
+.sidebar-brand-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sidebar-close-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-sidebar);
+  background-color: transparent;
+  color: var(--color-text-sidebar);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sidebar-close-btn:hover {
+  background-color: var(--color-bg-sidebar-hover);
+  color: #ffffff;
 }
 
 .sidebar-logo {
@@ -555,11 +582,17 @@ textarea {
 }
 
 /* Categorías soportadas */
+.categories-block {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
 .category-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 10px;
 }
 
 .category-chip {
@@ -573,6 +606,12 @@ textarea {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--color-text-primary);
+}
+
+.category-chip--branch {
+  background-color: var(--color-accent-soft);
+  border-color: #bae6fd;
+  color: #075985;
 }
 
 /* Páginas de módulos próximos */
@@ -657,6 +696,10 @@ textarea {
     display: inline-flex;
   }
 
+  .sidebar-close-btn {
+    display: inline-flex;
+  }
+
   .page-container {
     padding: 18px 16px;
   }
@@ -669,6 +712,15 @@ textarea {
 
   .topbar-subtitle {
     display: none;
+  }
+
+  .workflow-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .workflow-cta {
+    align-self: flex-start;
   }
 }
 
