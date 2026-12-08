@@ -299,7 +299,16 @@ async function applyRemoteRecord(entidad, remote) {
   if (!mapped) return;
 
   if (existing) {
-    await table.put({ ...mapped, id: existing.id });
+    await table.put({
+      ...(entidad === 'listasBuenaFe'
+        ? {
+            tipoOrigen: existing.tipoOrigen,
+            archivoAdjunto: existing.archivoAdjunto,
+          }
+        : {}),
+      ...mapped,
+      id: existing.id,
+    });
   } else {
     await table.add(mapped);
   }
