@@ -10,7 +10,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       manifest: false,
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,json,pdf}'],
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png,json,pdf}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         clientsClaim: true,
@@ -34,6 +34,9 @@ export default defineConfig({
           'dexie-vendor': ['dexie', 'dexie-react-hooks'],
           'xlsx-vendor': ['xlsx'],
           'pdf-vendor': ['pdf-lib'],
+          'pdfjs-vendor': ['pdfjs-dist'],
+          'docx-vendor': ['mammoth'],
+          'ocr-vendor': ['tesseract.js'],
           'supabase-vendor': ['@supabase/supabase-js'],
         },
       },
