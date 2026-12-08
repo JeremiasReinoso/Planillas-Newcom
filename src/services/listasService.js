@@ -112,6 +112,9 @@ export async function guardarListaBuenaFe(datos, idExistente = null) {
 
   const cuerpoTecnico = normalizarCuerpoTecnico(datos.cuerpoTecnico);
   const timestamp = nowIso();
+  const tipoOrigen = datos.tipoOrigen ? String(datos.tipoOrigen).trim() : undefined;
+  const archivoAdjunto =
+    datos.archivoAdjunto === undefined ? undefined : datos.archivoAdjunto;
 
   return db.transaction('rw', db.listasBuenaFe, db.syncQueue, async () => {
     if (idExistente) {
@@ -124,6 +127,8 @@ export async function guardarListaBuenaFe(datos, idExistente = null) {
         torneoId,
         equipoId,
         nombreArchivo: String(datos.nombreArchivo ?? actual.nombreArchivo ?? 'Carga manual').trim(),
+        tipoOrigen: tipoOrigen ?? actual.tipoOrigen ?? 'manual',
+        archivoAdjunto: archivoAdjunto !== undefined ? archivoAdjunto : actual.archivoAdjunto ?? null,
         fechaImportacion: datos.fechaImportacion ?? actual.fechaImportacion ?? timestamp,
         jugadores,
         cuerpoTecnico,
@@ -147,6 +152,8 @@ export async function guardarListaBuenaFe(datos, idExistente = null) {
       torneoId,
       equipoId,
       nombreArchivo: String(datos.nombreArchivo ?? 'Carga manual').trim(),
+      tipoOrigen: tipoOrigen ?? 'manual',
+      archivoAdjunto: archivoAdjunto ?? null,
       fechaImportacion: timestamp,
       jugadores,
       cuerpoTecnico,
