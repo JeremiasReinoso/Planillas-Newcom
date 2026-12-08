@@ -6,6 +6,7 @@ import { EquiposPage } from '@/pages/Equipos/EquiposPage';
 import { ListasBuenaFePage } from '@/pages/ListasBuenaFe/ListasBuenaFePage';
 import { PartidosPage } from '@/pages/Partidos/PartidosPage';
 import { PlanillasPage } from '@/pages/Planillas/PlanillasPage';
+import { SincronizacionPage } from '@/pages/Sincronizacion/SincronizacionPage';
 
 const ROUTE_META = {
   '/': {
@@ -32,6 +33,10 @@ const ROUTE_META = {
     title: 'Planillas oficiales PDF',
     subtitle: 'Vista previa y exportación A4 sobre plantilla oficial',
   },
+  '/sincronizacion': {
+    title: 'Sincronización y respaldos',
+    subtitle: 'Respaldo JSON local, autenticación Supabase y resolución de conflictos',
+  },
 };
 
 function AppRoutes() {
@@ -47,6 +52,7 @@ function AppRoutes() {
         <Route path="/equipos" element={<EquiposPage />} />
         <Route path="/partidos" element={<PartidosPage />} />
         <Route path="/planillas" element={<PlanillasPage />} />
+        <Route path="/sincronizacion" element={<SincronizacionPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppShell>
