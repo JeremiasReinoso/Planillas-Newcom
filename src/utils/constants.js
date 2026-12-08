@@ -10,6 +10,20 @@ export const ROLES_OFICIALES = [
   { codigo: 'OTRO', etiqueta: 'Otro responsable' },
 ];
 
+export const ESTADOS_PARTIDO = [
+  { codigo: 'pendiente', etiqueta: 'Planilla pendiente' },
+  { codigo: 'planilla_generada', etiqueta: 'Planilla generada' },
+  { codigo: 'finalizado', etiqueta: 'Finalizado' },
+];
+
+export const SYNC_STATUS_LABELS = {
+  sin_configurar: 'Solo local (sin Supabase)',
+  sincronizado: 'Sincronizado',
+  pendiente: 'Cambios pendientes',
+  conflicto: 'Conflicto detectado',
+  error: 'Error de sincronización',
+};
+
 export const RESUMEN_INICIAL_DASHBOARD = {
   torneoActivo: null,
   cantidadEquipos: 0,
