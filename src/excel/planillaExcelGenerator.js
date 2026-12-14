@@ -5,6 +5,26 @@ export const NOMBRE_ARCHIVO_EXCEL_OFICIAL = 'PLANILLA DE JUEGO (BLANCO).xlsx';
 const CACHE_CLAVE_EXCEL_OFICIAL = 'plantilla_excel_oficial_blanco_v1';
 
 /**
+ * Celdas exactas del encabezado solicitadas en «PLANILLA DE JUEGO (BLANCO).xlsx»:
+ * - M6 (M6:O7): valor de CANCHA
+ * - R6 (R6:W7): valor de ZONA
+ * - AA6 (AA6:AC7): valor de PARTIDO N°
+ * - B8 (B8:I9): etiqueta original + valor de RAMA (FEMENINO / MASCULINO / MIXTO)
+ * - J8 (J8:AC9): etiqueta original + valor de CATEGORÍA (+40 / +50 / +60 / +68)
+ * - AG8 (AG8:AM9): nombre de Equipo A (izquierda de «V S»)
+ * - AP8 (AP8:AW9): nombre de Equipo B (derecha de «V S»)
+ */
+export const CELDAS_ENCABEZADO_PLANILLA = {
+  cancha: 'M6',
+  zona: 'R6',
+  numeroPartido: 'AA6',
+  rama: 'B8',
+  categoria: 'J8',
+  equipoA: 'AG8',
+  equipoB: 'AP8',
+};
+
+/**
  * Filas exactas del recuadro «EQUIPOS» (parte inferior derecha: BJ27:BW54)
  * en el archivo oficial «PLANILLA DE JUEGO (BLANCO).xlsx».
  * Cada jugador ocupa una franja original de 2 filas (27:28 hasta 53:54 = 14 espacios).
@@ -52,6 +72,40 @@ function escaparXml(texto) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+/**
+ * Normaliza la rama del partido a los valores oficiales en mayúsculas:
+ * FEMENINO, MASCULINO o MIXTO.
+ */
+export function formatearRamaEncabezado(ramaRaw) {
+  const limpio = limpiarTextoXml(ramaRaw);
+  if (!limpio) return '';
+  const upper = limpio.toUpperCase();
+  if (upper === 'FEMENINO' || upper === 'FEMENINA') return 'FEMENINO';
+  if (upper === 'MASCULINO') return 'MASCULINO';
+  if (upper === 'MIXTO' || upper === 'MIXTA') return 'MIXTO';
+  return upper;
+}
+
+/**
+ * Extrae los campos del encabezado estrictamente desde el partido seleccionado
+ * y sus dos equipos asignados en la programación.
+ */
+export function construirDatosEncabezadoPlanilla({
+  partido = null,
+  equipoA = null,
+  equipoB = null,
+} = {}) {
+  return {
+    cancha: partido ? limpiarTextoXml(partido.cancha) : '',
+    zona: partido ? limpiarTextoXml(partido.zona) : '',
+    numeroPartido: partido ? limpiarTextoXml(partido.numeroPartido) : '',
+    rama: partido ? formatearRamaEncabezado(partido.rama) : '',
+    categoria: partido ? limpiarTextoXml(partido.categoria) : '',
+    equipoA: equipoA ? limpiarTextoXml(equipoA.nombre) : '',
+    equipoB: equipoB ? limpiarTextoXml(equipoB.nombre) : '',
+  };
 }
 
 /**
@@ -180,12 +234,13 @@ export async function cargarPlantillaExcelOficialBytes() {
 }
 
 /**
- * Completa exclusivamente el recuadro «EQUIPOS» (celdas BJ27:BW54) sobre una copia
- * exacta de «PLANILLA DE JUEGO (BLANCO).xlsx», preservando intactos estilos, bordes,
- * celdas combinadas, dimensiones, formas, logotipos, configuración de impresión
- * y todos los demás sectores de la planilla oficial (incluidos LIBERO, OFICIALES y FIRMAS).
+ * Completa automáticamente sobre una copia exacta de «PLANILLA DE JUEGO (BLANCO).xlsx»:
+ * 1) Los campos solicitados del encabezado del partido (CANCHA, ZONA, PARTIDO N°, RAMA, CATEGORÍA y EQUIPOS).
+ * 2) Las listas de buena fe de ambos equipos en el recuadro inferior derecho «EQUIPOS» (BJ27:BW54).
+ * Conserva intactos estilos, bordes, dimensiones, celdas combinadas, formas, logotipos y demás sectores.
  */
 export async function generarPlanillaJuegoExcelBytes({
+  partido = null,
   listaA = null,
   listaB = null,
   equipoA = null,
@@ -217,6 +272,12 @@ export async function generarPlanillaJuegoExcelBytes({
   let sheetXml = await sheetFile.async('string');
   let sharedStringsXml = await sharedStringsFile.async('string');
 
+  const encabezado = construirDatosEncabezadoPlanilla({
+    partido,
+    equipoA,
+    equipoB,
+  });
+
   const { filas } = construirFilasRecuadroEquipos({
     listaA,
     listaB,
@@ -241,10 +302,17 @@ export async function generarPlanillaJuegoExcelBytes({
     return idx;
   };
 
-  const escribirCeldaRecuadroEquipos = (cellRef, valor, { esDorsal = false } = {}) => {
-    const limpio = limpiarTextoXml(valor);
-    if (!limpio) return;
+  const registrarSharedStringSiXml = (siXmlCompleto) => {
+    const idx = baseUniqueCount + nuevosSiXml.length;
+    nuevosSiXml.push(siXmlCompleto);
+    totalRefsCount += 1;
+    return idx;
+  };
 
+  const reemplazarCeldaConservandoEstilo = (
+    cellRef,
+    construirContenidoCelda
+  ) => {
     const patronCelda = new RegExp(
       `<c\\s+r="${cellRef}"([^>]*?)(?:\\/>|>[\\s\\S]*?<\\/c>)`
     );
@@ -254,26 +322,89 @@ export async function generarPlanillaJuegoExcelBytes({
     const attrsOriginales = coincidencia[1] ?? '';
     const styleMatch = attrsOriginales.match(/\bs="(\d+)"/);
     const styleAttr = styleMatch ? ` s="${styleMatch[1]}"` : '';
+    const teniaSharedString = /\bt="s"/.test(attrsOriginales);
 
-    const esNumeroPuro =
-      esDorsal && /^\d+$/.test(limpio) && !(limpio.length > 1 && limpio.startsWith('0'));
+    const reemplazo = construirContenidoCelda({ styleAttr, teniaSharedString });
+    if (!reemplazo) return;
 
-    let reemplazo;
-    if (esNumeroPuro) {
-      reemplazo = `<c r="${cellRef}"${styleAttr}><v>${Number(limpio)}</v></c>`;
-    } else {
-      const ssIdx = registrarSharedString(limpio);
-      reemplazo = `<c r="${cellRef}"${styleAttr} t="s"><v>${ssIdx}</v></c>`;
+    if (teniaSharedString) {
+      totalRefsCount -= 1;
     }
 
     sheetXml = sheetXml.replace(patronCelda, reemplazo);
   };
 
+  const escribirCeldaValor = (
+    cellRef,
+    valor,
+    { permitirNumero = false } = {}
+  ) => {
+    const limpio = limpiarTextoXml(valor);
+    if (!limpio) return;
+
+    reemplazarCeldaConservandoEstilo(cellRef, ({ styleAttr }) => {
+      const esNumeroPuro =
+        permitirNumero &&
+        /^\d+$/.test(limpio) &&
+        !(limpio.length > 1 && limpio.startsWith('0'));
+
+      if (esNumeroPuro) {
+        return `<c r="${cellRef}"${styleAttr}><v>${Number(limpio)}</v></c>`;
+      }
+      const ssIdx = registrarSharedString(limpio);
+      return `<c r="${cellRef}"${styleAttr} t="s"><v>${ssIdx}</v></c>`;
+    });
+  };
+
+  // 1. Completar campos solicitados del ENCABEZADO del partido seleccionado
+  escribirCeldaValor(CELDAS_ENCABEZADO_PLANILLA.cancha, encabezado.cancha, {
+    permitirNumero: true,
+  });
+  escribirCeldaValor(CELDAS_ENCABEZADO_PLANILLA.zona, encabezado.zona, {
+    permitirNumero: true,
+  });
+  escribirCeldaValor(
+    CELDAS_ENCABEZADO_PLANILLA.numeroPartido,
+    encabezado.numeroPartido,
+    { permitirNumero: true }
+  );
+
+  if (encabezado.rama) {
+    reemplazarCeldaConservandoEstilo(
+      CELDAS_ENCABEZADO_PLANILLA.rama,
+      ({ styleAttr }) => {
+        const siRamaXml =
+          '<si>' +
+          '<r><rPr><b/><sz val="12"/><rFont val="Arial"/><family val="2"/></rPr><t xml:space="preserve">RAMA  </t></r>' +
+          `<r><rPr><b/><sz val="12"/><rFont val="Arial"/><family val="2"/></rPr><t>${escaparXml(encabezado.rama)}</t></r>` +
+          '</si>';
+        const ssIdx = registrarSharedStringSiXml(siRamaXml);
+        return `<c r="${CELDAS_ENCABEZADO_PLANILLA.rama}"${styleAttr} t="s"><v>${ssIdx}</v></c>`;
+      }
+    );
+  }
+
+  if (encabezado.categoria) {
+    escribirCeldaValor(
+      CELDAS_ENCABEZADO_PLANILLA.categoria,
+      `CATEGORIA.: ${encabezado.categoria}`,
+      { permitirNumero: false }
+    );
+  }
+
+  escribirCeldaValor(CELDAS_ENCABEZADO_PLANILLA.equipoA, encabezado.equipoA, {
+    permitirNumero: false,
+  });
+  escribirCeldaValor(CELDAS_ENCABEZADO_PLANILLA.equipoB, encabezado.equipoB, {
+    permitirNumero: false,
+  });
+
+  // 2. Completar jugadores en el recuadro inferior derecho «EQUIPOS» (funcionalidad existente intacta)
   for (const fila of filas) {
-    escribirCeldaRecuadroEquipos(fila.celdaDorsalA, fila.dorsalA, { esDorsal: true });
-    escribirCeldaRecuadroEquipos(fila.celdaNombreA, fila.nombreA, { esDorsal: false });
-    escribirCeldaRecuadroEquipos(fila.celdaNombreB, fila.nombreB, { esDorsal: false });
-    escribirCeldaRecuadroEquipos(fila.celdaDorsalB, fila.dorsalB, { esDorsal: true });
+    escribirCeldaValor(fila.celdaDorsalA, fila.dorsalA, { permitirNumero: true });
+    escribirCeldaValor(fila.celdaNombreA, fila.nombreA, { permitirNumero: false });
+    escribirCeldaValor(fila.celdaNombreB, fila.nombreB, { permitirNumero: false });
+    escribirCeldaValor(fila.celdaDorsalB, fila.dorsalB, { permitirNumero: true });
   }
 
   if (nuevosSiXml.length > 0) {
