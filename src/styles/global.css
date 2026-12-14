@@ -1284,3 +1284,136 @@ textarea {
   border: 1px solid #bae6fd;
   background-color: #f0f9ff;
 }
+
+/* Vista previa fiel del recuadro oficial EQUIPOS (BJ26:BW65) */
+.equipos-preview-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.78rem;
+}
+
+.equipos-preview-legend-card {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background-color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.equipos-official-box {
+  border: 2px solid #0f172a;
+  background-color: #ffffff;
+  color: #0f172a;
+  font-family: Arial, Helvetica, sans-serif;
+  user-select: none;
+}
+
+.equipos-official-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid #0f172a;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.equipos-official-side-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.equipos-official-oval {
+  width: 24px;
+  height: 18px;
+  border: 1.8px solid #0f172a;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.equipos-official-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.8rem;
+}
+
+.equipos-official-table td {
+  border: 1px solid #334155;
+  height: 27px;
+  padding: 2px 6px;
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.equipos-official-table td.col-dorsal {
+  width: 42px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.equipos-official-table tr:first-child td.col-dorsal {
+  font-weight: 700;
+}
+
+.equipos-official-table td.col-nombre {
+  text-align: left;
+}
+
+.equipos-official-untouched {
+  opacity: 0.58;
+  background-color: #f8fafc;
+}
+
+.equipos-official-banner {
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
+  padding: 3px 6px;
+  border-top: 2px solid #0f172a;
+  border-bottom: 1.5px solid #0f172a;
+}
+
+.equipos-official-staff-row {
+  display: grid;
+  grid-template-columns: 1fr 44px 1fr;
+  border-bottom: 1px solid #475569;
+  height: 22px;
+  font-size: 0.74rem;
+}
+
+.equipos-official-staff-role {
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  border-left: 1px solid #475569;
+  border-right: 1px solid #475569;
+}
+
+.equipos-official-signatures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.equipos-official-signatures > div {
+  padding: 3px 6px;
+  height: 22px;
+  border-bottom: 1px solid #475569;
+}
+
+.equipos-official-signatures > div:nth-child(odd) {
+  border-right: 1px solid #475569;
+}

@@ -25,8 +25,8 @@ const ROUTE_META = {
     subtitle: 'Selección manual de encuentros para confección de planillas',
   },
   '/planillas': {
-    title: 'Planillas oficiales PDF',
-    subtitle: 'Vista previa y exportación A4 sobre plantilla oficial',
+    title: 'Planillas oficiales de juego',
+    subtitle: 'Carga automática exclusiva en el recuadro EQUIPOS sobre PLANILLA DE JUEGO (BLANCO).xlsx',
   },
   '/sincronizacion': {
     title: 'Sincronización y respaldos',

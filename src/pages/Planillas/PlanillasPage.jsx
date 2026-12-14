@@ -1,24 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  FileText,
   Download,
-  Printer,
-  Upload,
-  SlidersHorizontal,
-  RotateCcw,
-  RefreshCw,
+  FileSpreadsheet,
+  ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { db } from '@/database/db';
 import {
-  DEFAULT_COORDENADAS_PLANTILLA,
-  guardarCoordenadasPlantilla,
-  guardarPlantillaOficialPdf,
-  obtenerPlantillaOficial,
-  restablecerPlantillaOficial,
-} from '@/pdf/planillaCoordinates';
-import { generarPlanillaPdf } from '@/pdf/planillaGenerator';
+  MAX_JUGADORES_RECUADRO_EQUIPOS,
+  NOMBRE_ARCHIVO_EXCEL_OFICIAL,
+  cargarPlantillaExcelOficialBytes,
+  construirFilasRecuadroEquipos,
+  construirNombreArchivoPlanilla,
+  descargarPlanillaExcelOficial,
+  generarPlanillaJuegoExcelBytes,
+} from '@/excel/planillaExcelGenerator';
 import { registrarPlanillaGenerada } from '@/services/partidosService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AlertBanner } from '@/components/ui/AlertBanner';
@@ -34,7 +32,6 @@ export function PlanillasPage() {
 
   const [torneoSeleccionadoId, setTorneoSeleccionadoId] = useState('');
   const torneoId = Number(torneoSeleccionadoId || torneoActivo?.id || 0);
-  const torneoActual = torneos.find((t) => t.id === torneoId) ?? null;
 
   const partidos =
     useLiveQuery(
@@ -42,269 +39,224 @@ export function PlanillasPage() {
       [torneoId]
     ) ?? EMPTY_ARRAY;
 
-  const equipos =
+  const equiposRaw =
     useLiveQuery(
       () => (torneoId ? db.equipos.where('torneoId').equals(torneoId).toArray() : []),
       [torneoId]
     ) ?? EMPTY_ARRAY;
 
-  const listas =
-    useLiveQuery(
-      () => (torneoId ? db.listasBuenaFe.where('torneoId').equals(torneoId).toArray() : []),
-      [torneoId]
-    ) ?? EMPTY_ARRAY;
-
-  const [partidoId, setPartidoId] = useState(paramPartidoId);
-  const [plantillaInfo, setPlantillaInfo] = useState({
-    bytes: null,
-    source: 'base',
-    nombreArchivo: 'Plantilla base A4 (referencia oficial)',
-    coordenadas: DEFAULT_COORDENADAS_PLANTILLA,
-  });
-
-  const [showCalibracion, setShowCalibracion] = useState(false);
-  const [coordsText, setCoordsText] = useState(
-    JSON.stringify(DEFAULT_COORDENADAS_PLANTILLA, null, 2)
+  const equipos = useMemo(
+    () => [...equiposRaw].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+    [equiposRaw]
   );
-  const [pdfUrl, setPdfUrl] = useState('');
-  const [pdfBytes, setPdfBytes] = useState(null);
+
+  // Consultar todas las listas locales para garantizar recuperación por equipoId, equipoSyncId o listaId
+  const todasLasListas =
+    useLiveQuery(() => db.listasBuenaFe.toArray(), []) ?? EMPTY_ARRAY;
+
+  const [modoSeleccion, setModoSeleccion] = useState('partido');
+  const [partidoId, setPartidoId] = useState(paramPartidoId);
+  const [equipoADirectoId, setEquipoADirectoId] = useState('');
+  const [equipoBDirectoId, setEquipoBDirectoId] = useState('');
+
+  const [plantillaLista, setPlantillaLista] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [feedback, setFeedback] = useState(null);
-  const iframeRef = useRef(null);
 
   useEffect(() => {
-    if (paramPartidoId) {
-      setPartidoId(paramPartidoId);
-    } else if (!partidoId && partidos.length > 0) {
-      setPartidoId(String(partidos[0].id));
-    }
-  }, [paramPartidoId, partidos, partidoId]);
-
-  const cargarEstadoPlantilla = async () => {
-    const info = await obtenerPlantillaOficial();
-    setPlantillaInfo(info);
-    setCoordsText(JSON.stringify(info.coordenadas, null, 2));
-  };
-
-  useEffect(() => {
-    cargarEstadoPlantilla();
+    let activo = true;
+    cargarPlantillaExcelOficialBytes()
+      .then(() => {
+        if (activo) setPlantillaLista(true);
+      })
+      .catch((err) => {
+        if (activo) {
+          setPlantillaLista(false);
+          setFeedback({
+            tone: 'danger',
+            message:
+              err?.message ||
+              `No se encontró el archivo oficial "${NOMBRE_ARCHIVO_EXCEL_OFICIAL}".`,
+          });
+        }
+      });
+    return () => {
+      activo = false;
+    };
   }, []);
 
   useEffect(() => {
-    return () => {
-      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
-    };
-  }, [pdfUrl]);
+    if (paramPartidoId) {
+      setModoSeleccion('partido');
+      setPartidoId(paramPartidoId);
+    } else if (partidos.length > 0 && !partidoId) {
+      setPartidoId(String(partidos[0].id));
+    } else if (partidos.length === 0 && equipos.length >= 2 && modoSeleccion === 'partido') {
+      setModoSeleccion('equipos');
+    }
+  }, [paramPartidoId, partidos, partidoId, equipos.length, modoSeleccion]);
+
+  useEffect(() => {
+    if (modoSeleccion === 'equipos' && equipos.length > 0) {
+      if (!equipoADirectoId || !equipos.some((e) => String(e.id) === String(equipoADirectoId))) {
+        setEquipoADirectoId(String(equipos[0]?.id ?? ''));
+      }
+      if (!equipoBDirectoId || !equipos.some((e) => String(e.id) === String(equipoBDirectoId))) {
+        const segundo = equipos[1] ?? equipos[0];
+        setEquipoBDirectoId(segundo ? String(segundo.id) : '');
+      }
+    }
+  }, [modoSeleccion, equipos, equipoADirectoId, equipoBDirectoId]);
 
   const equipoPorId = useMemo(() => {
     const map = new Map();
-    equipos.forEach((e) => map.set(e.id, e));
+    equipos.forEach((e) => map.set(Number(e.id), e));
     return map;
   }, [equipos]);
 
-  const listaPorEquipoId = useMemo(() => {
-    const map = new Map();
-    const sorted = [...listas].sort((a, b) =>
+  const { listaPorEquipoId, listaPorEquipoSyncId, listaPorId } = useMemo(() => {
+    const porEqId = new Map();
+    const porEqSyncId = new Map();
+    const porId = new Map();
+
+    const ordenadas = [...todasLasListas].sort((a, b) =>
       String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''))
     );
-    for (const l of sorted) {
-      if (l.equipoId && !map.has(l.equipoId)) {
-        map.set(l.equipoId, l);
+
+    for (const l of ordenadas) {
+      porId.set(Number(l.id), l);
+      if (l.equipoId && !porEqId.has(Number(l.equipoId))) {
+        porEqId.set(Number(l.equipoId), l);
+      }
+      if (l.equipoSyncId && !porEqSyncId.has(String(l.equipoSyncId))) {
+        porEqSyncId.set(String(l.equipoSyncId), l);
       }
     }
-    return map;
-  }, [listas]);
 
-  const listaPorId = useMemo(() => {
-    const map = new Map();
-    listas.forEach((l) => map.set(l.id, l));
-    return map;
-  }, [listas]);
+    return {
+      listaPorEquipoId: porEqId,
+      listaPorEquipoSyncId: porEqSyncId,
+      listaPorId: porId,
+    };
+  }, [todasLasListas]);
 
-  const partidoActual = partidos.find((p) => p.id === Number(partidoId)) ?? null;
-  const equipoA = partidoActual ? equipoPorId.get(partidoActual.equipoAId) ?? null : null;
-  const equipoB = partidoActual ? equipoPorId.get(partidoActual.equipoBId) ?? null : null;
+  const resolverListaDeEquipo = (equipo, fallbackListaId = null) => {
+    if (!equipo && !fallbackListaId) return null;
+    if (equipo?.id && listaPorEquipoId.has(Number(equipo.id))) {
+      return listaPorEquipoId.get(Number(equipo.id));
+    }
+    if (equipo?.syncId && listaPorEquipoSyncId.has(String(equipo.syncId))) {
+      return listaPorEquipoSyncId.get(String(equipo.syncId));
+    }
+    if (fallbackListaId && listaPorId.has(Number(fallbackListaId))) {
+      return listaPorId.get(Number(fallbackListaId));
+    }
+    return null;
+  };
 
-  const listaA = partidoActual
-    ? listaPorEquipoId.get(partidoActual.equipoAId) ??
-      (partidoActual.listaAId ? listaPorId.get(partidoActual.listaAId) : null) ??
-      null
-    : null;
+  const partidoActual =
+    modoSeleccion === 'partido'
+      ? partidos.find((p) => Number(p.id) === Number(partidoId)) ?? null
+      : null;
 
-  const listaB = partidoActual
-    ? listaPorEquipoId.get(partidoActual.equipoBId) ??
-      (partidoActual.listaBId ? listaPorId.get(partidoActual.listaBId) : null) ??
-      null
-    : null;
+  const equipoA =
+    modoSeleccion === 'partido'
+      ? partidoActual
+        ? equipoPorId.get(Number(partidoActual.equipoAId)) ?? null
+        : null
+      : equipoADirectoId
+        ? equipoPorId.get(Number(equipoADirectoId)) ?? null
+        : null;
 
-  const generarVistaPrevia = async ({ registrar = false } = {}) => {
-    if (!partidoActual) {
-      setFeedback({ tone: 'warning', message: 'Seleccione un partido para generar la planilla.' });
-      return null;
+  const equipoB =
+    modoSeleccion === 'partido'
+      ? partidoActual
+        ? equipoPorId.get(Number(partidoActual.equipoBId)) ?? null
+        : null
+      : equipoBDirectoId
+        ? equipoPorId.get(Number(equipoBDirectoId)) ?? null
+        : null;
+
+  const listaA = resolverListaDeEquipo(equipoA, partidoActual?.listaAId);
+  const listaB = resolverListaDeEquipo(equipoB, partidoActual?.listaBId);
+
+  const distribucionEquipos = useMemo(
+    () =>
+      construirFilasRecuadroEquipos({
+        listaA,
+        listaB,
+        equipoA,
+        equipoB,
+      }),
+    [listaA, listaB, equipoA, equipoB]
+  );
+
+  const equiposValidosParaGenerar = Boolean(
+    equipoA && equipoB && equipoA.id !== equipoB.id
+  );
+
+  const handleDescargarExcelOficial = async () => {
+    if (!equipoA || !equipoB) {
+      setFeedback({
+        tone: 'warning',
+        message: 'Seleccione el partido o ambos equipos (Equipo A y Equipo B) antes de generar la planilla.',
+      });
+      return;
+    }
+
+    if (equipoA.id === equipoB.id) {
+      setFeedback({
+        tone: 'danger',
+        message: 'El Equipo A y el Equipo B deben ser equipos distintos.',
+      });
+      return;
     }
 
     setGenerating(true);
     setFeedback(null);
     try {
-      const bytes = await generarPlanillaPdf({
-        torneo: torneoActual,
+      const bytes = await generarPlanillaJuegoExcelBytes({
+        listaA,
+        listaB,
+        equipoA,
+        equipoB,
+      });
+
+      const nombreDescarga = construirNombreArchivoPlanilla({
         partido: partidoActual,
         equipoA,
         equipoB,
-        listaA,
-        listaB,
-        plantillaBytes: plantillaInfo.bytes,
-        coordenadas: plantillaInfo.coordenadas,
       });
 
-      const blob = new Blob([bytes], { type: 'application/pdf' });
-      const nextUrl = URL.createObjectURL(blob);
-      setPdfUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return nextUrl;
-      });
-      setPdfBytes(bytes);
+      descargarPlanillaExcelOficial(bytes, nombreDescarga);
 
-      if (registrar) {
+      if (partidoActual && torneoId) {
         await registrarPlanillaGenerada({
           torneoId,
           partidoId: partidoActual.id,
-          formato: 'A4',
-          plantillaUsada: plantillaInfo.source,
+          formato: 'XLSX',
+          plantillaUsada: NOMBRE_ARCHIVO_EXCEL_OFICIAL,
         });
       }
 
-      return bytes;
+      setFeedback({
+        tone: 'success',
+        message: `Planilla oficial "${nombreDescarga}" generada a partir de "${NOMBRE_ARCHIVO_EXCEL_OFICIAL}" completando exclusivamente el recuadro EQUIPOS.`,
+      });
     } catch (err) {
       setFeedback({
         tone: 'danger',
-        message: err?.message || 'Ocurrió un error al generar el PDF con pdf-lib.',
+        message:
+          err?.message ||
+          'Ocurrió un error al generar la planilla oficial en formato Excel.',
       });
-      return null;
     } finally {
       setGenerating(false);
     }
   };
 
-  useEffect(() => {
-    if (partidoActual) {
-      generarVistaPrevia({ registrar: false });
-    } else {
-      setPdfUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return '';
-      });
-      setPdfBytes(null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    partidoActual?.id,
-    listaA?.updatedAt,
-    listaB?.updatedAt,
-    plantillaInfo.bytes,
-    plantillaInfo.coordenadas,
-  ]);
-
-  const handleDescargar = async () => {
-    const bytes = pdfBytes ?? (await generarVistaPrevia({ registrar: false }));
-    if (!bytes || !partidoActual) return;
-
-    await registrarPlanillaGenerada({
-      torneoId,
-      partidoId: partidoActual.id,
-      formato: 'A4',
-      plantillaUsada: plantillaInfo.source,
-    });
-
-    const blob = new Blob([bytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const nombre = [
-      'planilla',
-      partidoActual.numeroPartido ? `P${partidoActual.numeroPartido}` : '',
-      equipoA?.nombre || 'EqA',
-      'vs',
-      equipoB?.nombre || 'EqB',
-    ]
-      .filter(Boolean)
-      .join('-')
-      .replace(/\s+/g, '_')
-      .toLowerCase();
-
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${nombre}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    setFeedback({
-      tone: 'success',
-      message: 'Planilla PDF A4 descargada y registrada en el historial del torneo.',
-    });
-  };
-
-  const handleImprimir = async () => {
-    if (!pdfUrl) {
-      await generarVistaPrevia({ registrar: false });
-    }
-    await registrarPlanillaGenerada({
-      torneoId,
-      partidoId: partidoActual.id,
-      formato: 'A4',
-      plantillaUsada: plantillaInfo.source,
-    });
-    if (iframeRef.current?.contentWindow) {
-      iframeRef.current.contentWindow.focus();
-      iframeRef.current.contentWindow.print();
-    }
-  };
-
-  const handleUploadPlantilla = async (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setFeedback(null);
-    try {
-      await guardarPlantillaOficialPdf(file);
-      await cargarEstadoPlantilla();
-      setFeedback({
-        tone: 'success',
-        message: `Plantilla oficial "${file.name}" cargada localmente en IndexedDB.`,
-      });
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        message: err?.message || 'No se pudo cargar la plantilla PDF.',
-      });
-    }
-  };
-
-  const handleGuardarCoordenadas = async () => {
-    setFeedback(null);
-    try {
-      const parsed = JSON.parse(coordsText);
-      await guardarCoordenadasPlantilla(parsed);
-      await cargarEstadoPlantilla();
-      setFeedback({
-        tone: 'success',
-        message: 'Coordenadas de superposición guardadas y aplicadas.',
-      });
-    } catch {
-      setFeedback({
-        tone: 'danger',
-        message: 'El JSON de coordenadas tiene un error de sintaxis.',
-      });
-    }
-  };
-
-  const handleRestablecerPlantilla = async () => {
-    await restablecerPlantillaOficial({ soloCoordenadas: false });
-    await cargarEstadoPlantilla();
-    setFeedback({
-      tone: 'info',
-      message: 'Se restableció la plantilla a la configuración base.',
-    });
-  };
+  const haySeleccionActiva =
+    modoSeleccion === 'partido' ? Boolean(partidoActual) : Boolean(equipoA || equipoB);
 
   return (
     <div className="page-stack">
@@ -314,25 +266,51 @@ export function PlanillasPage() {
         onClose={() => setFeedback(null)}
       />
 
-      <section className="panel" aria-label="Configuración de planilla y selección de partido">
+      <section className="panel" aria-label="Generación de planilla oficial de juego">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Confección de planillas oficiales PDF (A4)</h2>
+            <h2 className="panel-title">Planilla oficial de juego (.xlsx)</h2>
             <p className="panel-subtitle">
-              Completa datos previos al encuentro y deja vacíos los casilleros de juego en vivo
+              Utiliza exclusivamente «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}» y completa únicamente el recuadro «EQUIPOS»
             </p>
           </div>
           <StatusBadge
-            tone={plantillaInfo.source === 'base' ? 'info' : 'success'}
+            tone={plantillaLista ? 'success' : 'warning'}
             label={
-              plantillaInfo.source === 'base'
-                ? 'Formato base A4'
-                : `Plantilla oficial (${plantillaInfo.nombreArchivo})`
+              plantillaLista
+                ? `Excel oficial activo (${NOMBRE_ARCHIVO_EXCEL_OFICIAL})`
+                : 'Verificando plantilla oficial...'
             }
           />
         </div>
 
         <div className="panel-body page-stack">
+          <div className="subnav-tabs" role="tablist" aria-label="Modo de selección de equipos">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={modoSeleccion === 'partido'}
+              className={`subnav-tab ${modoSeleccion === 'partido' ? 'is-active' : ''}`}
+              onClick={() => setModoSeleccion('partido')}
+            >
+              <span>Por partido registrado</span>
+              <span className="subnav-count">{partidos.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={modoSeleccion === 'equipos'}
+              className={`subnav-tab ${modoSeleccion === 'equipos' ? 'is-active' : ''}`}
+              onClick={() => {
+                setModoSeleccion('equipos');
+                setSearchParams({});
+              }}
+            >
+              <Users size={15} />
+              <span>Selección directa (Equipo A y Equipo B)</span>
+            </button>
+          </div>
+
           <div className="form-grid form-grid--3">
             <div className="form-field">
               <label htmlFor="planilla-torneo" className="form-label">
@@ -345,6 +323,8 @@ export function PlanillasPage() {
                 onChange={(e) => {
                   setTorneoSeleccionadoId(e.target.value);
                   setPartidoId('');
+                  setEquipoADirectoId('');
+                  setEquipoBDirectoId('');
                 }}
               >
                 {torneos.map((t) => (
@@ -355,204 +335,175 @@ export function PlanillasPage() {
               </select>
             </div>
 
-            <div className="form-field" style={{ gridColumn: 'span 2' }}>
-              <label htmlFor="planilla-partido" className="form-label">
-                Partido seleccionado
-              </label>
-              <select
-                id="planilla-partido"
-                className="form-select"
-                value={partidoId}
-                onChange={(e) => {
-                  setPartidoId(e.target.value);
-                  if (e.target.value) {
-                    setSearchParams({ partidoId: e.target.value });
-                  } else {
-                    setSearchParams({});
-                  }
-                }}
-              >
-                <option value="">
-                  {partidos.length === 0
-                    ? 'No hay partidos en este torneo'
-                    : 'Seleccionar partido...'}
-                </option>
-                {partidos.map((p) => {
-                  const a = equipoPorId.get(p.equipoAId)?.nombre ?? 'Eq A';
-                  const b = equipoPorId.get(p.equipoBId)?.nombre ?? 'Eq B';
-                  return (
-                    <option key={p.id} value={p.id}>
-                      {p.numeroPartido ? `P${p.numeroPartido} · ` : ''}
-                      {a} vs {b} ({p.categoria} · {p.rama}
-                      {p.fecha ? ` · ${p.fecha}` : ''})
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
+            {modoSeleccion === 'partido' ? (
+              <div className="form-field" style={{ gridColumn: 'span 2' }}>
+                <label htmlFor="planilla-partido" className="form-label">
+                  Partido seleccionado
+                </label>
+                <select
+                  id="planilla-partido"
+                  className="form-select"
+                  value={partidoId}
+                  onChange={(e) => {
+                    setPartidoId(e.target.value);
+                    if (e.target.value) {
+                      setSearchParams({ partidoId: e.target.value });
+                    } else {
+                      setSearchParams({});
+                    }
+                  }}
+                >
+                  <option value="">
+                    {partidos.length === 0
+                      ? 'No hay partidos en este torneo'
+                      : 'Seleccionar partido...'}
+                  </option>
+                  {partidos.map((p) => {
+                    const a = equipoPorId.get(Number(p.equipoAId))?.nombre ?? 'Equipo A';
+                    const b = equipoPorId.get(Number(p.equipoBId))?.nombre ?? 'Equipo B';
+                    return (
+                      <option key={p.id} value={p.id}>
+                        {p.numeroPartido ? `P${p.numeroPartido} · ` : ''}
+                        {a} vs {b} ({p.categoria} · {p.rama}
+                        {p.fecha ? ` · ${p.fecha}` : ''})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            ) : (
+              <>
+                <div className="form-field">
+                  <label htmlFor="planilla-equipo-a" className="form-label">
+                    Equipo A (columna izquierda de EQUIPOS)
+                  </label>
+                  <select
+                    id="planilla-equipo-a"
+                    className="form-select"
+                    value={equipoADirectoId}
+                    onChange={(e) => setEquipoADirectoId(e.target.value)}
+                  >
+                    <option value="">Seleccionar Equipo A...</option>
+                    {equipos.map((eq) => (
+                      <option key={eq.id} value={eq.id}>
+                        {eq.nombre} ({eq.categoria} · {eq.rama})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="planilla-equipo-b" className="form-label">
+                    Equipo B (columna derecha de EQUIPOS)
+                  </label>
+                  <select
+                    id="planilla-equipo-b"
+                    className="form-select"
+                    value={equipoBDirectoId}
+                    onChange={(e) => setEquipoBDirectoId(e.target.value)}
+                  >
+                    <option value="">Seleccionar Equipo B...</option>
+                    {equipos.map((eq) => (
+                      <option key={eq.id} value={eq.id}>
+                        {eq.nombre} ({eq.categoria} · {eq.rama})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
           </div>
+
+          {modoSeleccion === 'equipos' &&
+          equipoA &&
+          equipoB &&
+          equipoA.id === equipoB.id ? (
+            <AlertBanner
+              tone="warning"
+              message="Seleccione dos equipos diferentes para Equipo A y Equipo B."
+            />
+          ) : null}
 
           <div className="form-actions">
-            <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-              <Upload size={14} />
-              <span>Cargar plantilla PDF oficial (.pdf)</span>
-              <input
-                type="file"
-                accept="application/pdf,.pdf"
-                onChange={handleUploadPlantilla}
-                style={{ display: 'none' }}
-              />
-            </label>
-
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setShowCalibracion((v) => !v)}
+              className="btn btn-primary"
+              onClick={handleDescargarExcelOficial}
+              disabled={!equiposValidosParaGenerar || generating || !plantillaLista}
             >
-              <SlidersHorizontal size={14} />
-              <span>{showCalibracion ? 'Ocultar coordenadas' : 'Calibrar coordenadas'}</span>
+              <Download size={16} />
+              <span>
+                {generating
+                  ? 'Generando Excel oficial...'
+                  : 'Generar y descargar planilla oficial (.xlsx)'}
+              </span>
             </button>
 
-            {plantillaInfo.source === 'indexeddb' ? (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleRestablecerPlantilla}
-              >
-                <RotateCcw size={14} />
-                <span>Quitar plantilla subida</span>
-              </button>
-            ) : null}
+            <Link to="/equipos?tab=listas" className="btn btn-secondary btn-sm">
+              Equipos y listas de buena fe
+            </Link>
 
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => generarVistaPrevia({ registrar: false })}
-              disabled={!partidoActual || generating}
-            >
-              <RefreshCw size={14} />
-              <span>Actualizar vista previa</span>
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={handleDescargar}
-              disabled={!partidoActual || generating}
-            >
-              <Download size={14} />
-              <span>Descargar PDF A4</span>
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleImprimir}
-              disabled={!partidoActual || !pdfUrl || generating}
-            >
-              <Printer size={14} />
-              <span>Imprimir</span>
-            </button>
+            <Link to="/partidos" className="btn btn-secondary btn-sm">
+              Administrar partidos
+            </Link>
           </div>
-
-          {showCalibracion ? (
-            <div className="panel" style={{ backgroundColor: '#fbfcfd' }}>
-              <div className="panel-header">
-                <div>
-                  <h3 className="panel-title">Calibración de coordenadas PDF (puntos A4)</h3>
-                  <p className="panel-subtitle">
-                    Ajuste las posiciones X/Y de superposición cuando utilice una plantilla oficial externa
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={handleGuardarCoordenadas}
-                >
-                  Guardar coordenadas
-                </button>
-              </div>
-              <div className="panel-body">
-                <textarea
-                  className="form-textarea code-block"
-                  rows={12}
-                  value={coordsText}
-                  onChange={(e) => setCoordsText(e.target.value)}
-                />
-              </div>
-            </div>
-          ) : null}
         </div>
       </section>
 
-      {partidoActual ? (
+      {haySeleccionActiva ? (
         <div className="two-col-grid">
-          <section className="panel" aria-label="Verificación previa de datos">
+          <section className="panel" aria-label="Listas de buena fe recuperadas">
             <div className="panel-header">
               <div>
-                <h3 className="panel-title">Verificación previa de la planilla</h3>
+                <h3 className="panel-title">Jugadores recuperados para «EQUIPOS»</h3>
                 <p className="panel-subtitle">
-                  Corrija nóminas o datos del partido antes de imprimir si detecta faltantes
+                  Datos tomados directamente de las listas de buena fe registradas en Equipos y jugadores
                 </p>
               </div>
-              <FileText size={18} color="var(--color-text-muted)" aria-hidden="true" />
+              <FileSpreadsheet size={18} color="var(--color-text-muted)" aria-hidden="true" />
             </div>
-            <div className="panel-body page-stack">
-              <table className="system-status-table">
-                <tbody>
-                  <tr>
-                    <th>Encuentro</th>
-                    <td>
-                      {equipoA?.nombre ?? '—'} vs {equipoB?.nombre ?? '—'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>División</th>
-                    <td>
-                      {partidoActual.categoria} · {partidoActual.rama}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Cancha / Zona</th>
-                    <td>
-                      {partidoActual.cancha || '—'} / {partidoActual.zona || '—'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Fecha / Hora</th>
-                    <td>
-                      {partidoActual.fecha || '—'} {partidoActual.hora || ''}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Plantel {equipoA?.nombre ?? 'A'}</th>
-                    <td className="tabular-nums">
-                      {listaA ? `${listaA.jugadores?.length ?? 0} jugadores` : 'Sin lista vinculada'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Plantel {equipoB?.nombre ?? 'B'}</th>
-                    <td className="tabular-nums">
-                      {listaB ? `${listaB.jugadores?.length ?? 0} jugadores` : 'Sin lista vinculada'}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
 
-              {!listaA || !listaB || (listaA.jugadores?.length ?? 0) === 0 || (listaB.jugadores?.length ?? 0) === 0 ? (
+            <div className="panel-body page-stack">
+              <div className="team-summary-strip">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem' }}>
+                  <ShieldCheck size={16} color="#0284c7" />
+                  <span>
+                    <strong>Integridad del documento oficial:</strong> no se modifican encabezados, sets, resultados, sanciones, líbero, oficiales, firmas, bordes ni formatos de «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}».
+                  </span>
+                </div>
+              </div>
+
+              {distribucionEquipos.resumenA.totalRegistrados === 0 ||
+              distribucionEquipos.resumenB.totalRegistrados === 0 ? (
                 <AlertBanner
                   tone="warning"
-                  message="Uno o ambos equipos no tienen jugadores cargados en su lista de buena fe. Puede completarlos desde Equipos y jugadores."
+                  message="Uno o ambos equipos aún no tienen jugadores en su lista de buena fe. Puede cargarlos desde Equipos y jugadores."
+                />
+              ) : null}
+
+              {distribucionEquipos.resumenA.excedentes > 0 ||
+              distribucionEquipos.resumenB.excedentes > 0 ? (
+                <AlertBanner
+                  tone="info"
+                  message={`El recuadro original «EQUIPOS» posee ${MAX_JUGADORES_RECUADRO_EQUIPOS} filas por equipo (BJ27:BW54). Se colocan los primeros ${MAX_JUGADORES_RECUADRO_EQUIPOS} jugadores sin agregar filas ni alterar el diseño original.`}
                 />
               ) : null}
 
               <div className="two-col-grid--equal" style={{ display: 'grid', gap: '12px' }}>
                 {[
-                  { label: 'Equipo A', eq: equipoA, lista: listaA },
-                  { label: 'Equipo B', eq: equipoB, lista: listaB },
-                ].map(({ label, eq, lista }) => (
+                  {
+                    titulo: 'Equipo A (Izquierda · BJ / BK:BP)',
+                    eq: equipoA,
+                    resumen: distribucionEquipos.resumenA,
+                  },
+                  {
+                    titulo: 'Equipo B (Derecha · BQ:BV / BW)',
+                    eq: equipoB,
+                    resumen: distribucionEquipos.resumenB,
+                  },
+                ].map(({ titulo, eq, resumen }) => (
                   <div
-                    key={label}
+                    key={titulo}
                     style={{
                       border: '1px solid var(--color-border)',
                       borderRadius: 'var(--radius-sm)',
@@ -569,9 +520,15 @@ export function PlanillasPage() {
                         gap: '8px',
                       }}
                     >
-                      <strong style={{ fontSize: '0.84rem' }}>
-                        {eq?.nombre ?? label} ({lista?.jugadores?.length ?? 0})
-                      </strong>
+                      <div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--color-text-muted)' }}>
+                          {titulo}
+                        </div>
+                        <strong style={{ fontSize: '0.86rem' }}>
+                          {eq?.nombre ?? 'Sin seleccionar'} ({resumen.jugadores.length}/
+                          {MAX_JUGADORES_RECUADRO_EQUIPOS})
+                        </strong>
+                      </div>
                       {eq ? (
                         <Link
                           to={`/equipos?tab=listas&equipoId=${eq.id}`}
@@ -585,26 +542,25 @@ export function PlanillasPage() {
                         </Link>
                       ) : null}
                     </div>
-                    {(lista?.jugadores?.length ?? 0) === 0 ? (
+
+                    {resumen.jugadores.length === 0 ? (
                       <div style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
-                        Sin jugadores registrados
+                        Sin jugadores registrados en lista de buena fe
                       </div>
                     ) : (
                       <div
                         style={{
-                          maxHeight: '160px',
+                          maxHeight: '260px',
                           overflowY: 'auto',
-                          fontSize: '0.78rem',
+                          fontSize: '0.79rem',
                           display: 'flex',
                           flexDirection: 'column',
                           gap: '3px',
                         }}
                       >
-                        {lista.jugadores.map((j) => (
-                          <div key={j.id} className="tabular-nums">
+                        {resumen.jugadores.map((j, idx) => (
+                          <div key={j.id || idx} className="tabular-nums">
                             <strong>{j.dorsal ? `#${j.dorsal}` : '—'}</strong> · {j.apellidoNombre}
-                            {j.esCapitan ? ' (C)' : ''}
-                            {j.esLibero ? ' (L)' : ''}
                           </div>
                         ))}
                       </div>
@@ -612,43 +568,125 @@ export function PlanillasPage() {
                   </div>
                 ))}
               </div>
-
-              <div className="form-actions">
-                <Link to="/partidos" className="btn btn-secondary btn-sm">
-                  Editar partido
-                </Link>
-                <Link to="/equipos?tab=listas" className="btn btn-secondary btn-sm">
-                  Equipos y listas de buena fe
-                </Link>
-              </div>
             </div>
           </section>
 
-          <section className="panel" aria-label="Vista previa PDF A4">
+          <section className="panel" aria-label="Vista previa del recuadro EQUIPOS">
             <div className="panel-header">
               <div>
-                <h3 className="panel-title">Vista previa del documento A4</h3>
-                <p className="panel-subtitle">Generada en el navegador con pdf-lib</p>
+                <h3 className="panel-title">Recuadro «EQUIPOS» (sector inferior derecho)</h3>
+                <p className="panel-subtitle">
+                  Distribución exacta en celdas BJ27:BW54 sobre «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}»
+                </p>
               </div>
+              <StatusBadge tone="info" label="Único sector autocompletado" />
             </div>
+
             <div className="panel-body">
-              {pdfUrl ? (
-                <iframe
-                  ref={iframeRef}
-                  src={pdfUrl}
-                  title="Vista previa planilla PDF"
-                  className="pdf-preview-frame"
-                />
-              ) : (
-                <div className="empty-state">Generando documento PDF...</div>
-              )}
+              <div className="equipos-preview-legend" aria-label="Referencia de columnas">
+                <div className="equipos-preview-legend-card">
+                  <span>
+                    <strong>Equipo A:</strong> {equipoA?.nombre ?? '—'}
+                  </span>
+                  <span className="tabular-nums" style={{ color: 'var(--color-text-muted)' }}>
+                    BJ · BK:BP
+                  </span>
+                </div>
+                <div className="equipos-preview-legend-card">
+                  <span>
+                    <strong>Equipo B:</strong> {equipoB?.nombre ?? '—'}
+                  </span>
+                  <span className="tabular-nums" style={{ color: 'var(--color-text-muted)' }}>
+                    BQ:BV · BW
+                  </span>
+                </div>
+              </div>
+
+              <div className="equipos-official-box" aria-label="Simulación fiel del recuadro EQUIPOS del Excel oficial">
+                <div className="equipos-official-header">
+                  <span className="equipos-official-side-tag">
+                    <span className="equipos-official-oval" aria-hidden="true" />
+                    <span>A o B</span>
+                  </span>
+                  <span style={{ letterSpacing: '0.18em' }}>E Q U I P O S</span>
+                  <span className="equipos-official-side-tag">
+                    <span>A o B</span>
+                    <span className="equipos-official-oval" aria-hidden="true" />
+                  </span>
+                </div>
+
+                <table className="equipos-official-table">
+                  <tbody>
+                    {distribucionEquipos.filas.map((fila) => (
+                      <tr key={fila.filaExcel} title={`Filas Excel ${fila.rangoFilaExcel}`}>
+                        <td className="col-dorsal" title={fila.celdaDorsalA}>
+                          {fila.dorsalA}
+                        </td>
+                        <td className="col-nombre" title={`${fila.celdaNombreA}:BP${fila.filaExcel + 1}`}>
+                          {fila.nombreA}
+                        </td>
+                        <td className="col-nombre" title={`${fila.celdaNombreB}:BV${fila.filaExcel + 1}`}>
+                          {fila.nombreB}
+                        </td>
+                        <td className="col-dorsal" title={fila.celdaDorsalB}>
+                          {fila.dorsalB}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                <div
+                  className="equipos-official-untouched"
+                  title="Apartados conservados vacíos exactamente como en el archivo original"
+                >
+                  <div className="equipos-official-banner">LIBERO</div>
+                  <table className="equipos-official-table">
+                    <tbody>
+                      <tr>
+                        <td className="col-dorsal" />
+                        <td className="col-nombre" />
+                        <td className="col-nombre" />
+                        <td className="col-dorsal" />
+                      </tr>
+                      <tr>
+                        <td className="col-dorsal" />
+                        <td className="col-nombre" />
+                        <td className="col-nombre" />
+                        <td className="col-dorsal" />
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  <div className="equipos-official-banner">OFICIALES</div>
+                  {['DT', 'AT', 'T', 'M'].map((rol) => (
+                    <div key={rol} className="equipos-official-staff-row">
+                      <div />
+                      <div className="equipos-official-staff-role">{rol}</div>
+                      <div />
+                    </div>
+                  ))}
+
+                  <div className="equipos-official-banner">FIRMAS</div>
+                  <div className="equipos-official-signatures">
+                    <div>Capitan</div>
+                    <div>Capitan</div>
+                    <div style={{ borderBottom: 'none' }}>Tecnico</div>
+                    <div style={{ borderBottom: 'none' }}>Tecnico</div>
+                  </div>
+                </div>
+              </div>
             </div>
           </section>
         </div>
       ) : (
         <div className="panel">
           <div className="empty-state">
-            Seleccione o cree un partido en el módulo <Link to="/partidos" style={{ color: 'var(--color-accent)', fontWeight: 600 }}>Partidos</Link> para confeccionar su planilla oficial PDF.
+            Seleccione un partido registrado en{' '}
+            <Link to="/partidos" style={{ color: 'var(--color-accent)', fontWeight: 600 }}>
+              Partidos
+            </Link>{' '}
+            o elija directamente Equipo A y Equipo B para generar la planilla oficial Excel.
           </div>
         </div>
       )}

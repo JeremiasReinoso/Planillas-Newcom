@@ -47,9 +47,9 @@ const FLUJO_OPERATIVO = [
   },
   {
     step: 4,
-    title: 'Verificar vista previa y descargar planilla A4',
+    title: 'Generar planilla oficial en Excel',
     description:
-      'Generar el PDF oficial sin alterar el formato original, incluso sin conexión a Internet.',
+      'Completar automáticamente solo el recuadro EQUIPOS sobre «PLANILLA DE JUEGO (BLANCO).xlsx», conservando intacto el documento original.',
     to: '/planillas',
     cta: 'Ir a Planillas',
   },
@@ -115,7 +115,7 @@ export function DashboardPage() {
         <MetricTile
           label="Planillas generadas"
           value={resumen.cantidadPlanillasGeneradas}
-          hint="Documentos PDF listos para imprimir"
+          hint="Excel oficial listo para mesa de control"
           icon={<FileText size={18} />}
         />
       </section>
@@ -194,8 +194,8 @@ export function DashboardPage() {
                   <td>IndexedDB / Dexie.js (Activo)</td>
                 </tr>
                 <tr>
-                  <th scope="row">Motor PDF oficial</th>
-                  <td>pdf-lib · Formato A4 (Activo)</td>
+                  <th scope="row">Plantilla oficial activa</th>
+                  <td>PLANILLA DE JUEGO (BLANCO).xlsx · Recuadro EQUIPOS</td>
                 </tr>
               </tbody>
             </table>

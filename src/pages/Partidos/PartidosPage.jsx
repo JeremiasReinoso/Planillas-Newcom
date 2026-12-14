@@ -1,9 +1,19 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link } from 'react-router-dom';
-import { CalendarDays, Plus, Pencil, Trash2, FileText, RotateCcw } from 'lucide-react';
+import { CalendarDays, Plus, Pencil, Trash2, FileSpreadsheet, Download, RotateCcw } from 'lucide-react';
 import { db } from '@/database/db';
-import { eliminarPartido, guardarPartido } from '@/services/partidosService';
+import {
+  NOMBRE_ARCHIVO_EXCEL_OFICIAL,
+  construirNombreArchivoPlanilla,
+  descargarPlanillaExcelOficial,
+  generarPlanillaJuegoExcelBytes,
+} from '@/excel/planillaExcelGenerator';
+import {
+  eliminarPartido,
+  guardarPartido,
+  registrarPlanillaGenerada,
+} from '@/services/partidosService';
 import { CATEGORIAS_OFICIALES, ESTADOS_PARTIDO, RAMAS_OFICIALES } from '@/utils/constants';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AlertBanner } from '@/components/ui/AlertBanner';
@@ -40,10 +50,7 @@ export function PartidosPage() {
     ) ?? EMPTY_ARRAY;
 
   const listas =
-    useLiveQuery(
-      () => (torneoId ? db.listasBuenaFe.where('torneoId').equals(torneoId).toArray() : []),
-      [torneoId]
-    ) ?? EMPTY_ARRAY;
+    useLiveQuery(() => db.listasBuenaFe.toArray(), []) ?? EMPTY_ARRAY;
 
   const partidos =
     useLiveQuery(
@@ -167,6 +174,54 @@ export function PartidosPage() {
       setFeedback({ tone: 'info', message: 'Partido eliminado.' });
     } catch (err) {
       setFeedback({ tone: 'danger', message: err?.message || 'No se pudo eliminar el partido.' });
+    }
+  };
+
+  const handleDescargarPlanillaDirecta = async (partido) => {
+    setFeedback(null);
+    try {
+      const eqA = equipoPorId.get(partido.equipoAId) ?? null;
+      const eqB = equipoPorId.get(partido.equipoBId) ?? null;
+      const listaA =
+        listasPorEquipoId.get(partido.equipoAId) ??
+        listas.find((l) => l.id === partido.listaAId) ??
+        null;
+      const listaB =
+        listasPorEquipoId.get(partido.equipoBId) ??
+        listas.find((l) => l.id === partido.listaBId) ??
+        null;
+
+      const bytes = await generarPlanillaJuegoExcelBytes({
+        listaA,
+        listaB,
+        equipoA: eqA,
+        equipoB: eqB,
+      });
+
+      const nombreArchivo = construirNombreArchivoPlanilla({
+        partido,
+        equipoA: eqA,
+        equipoB: eqB,
+      });
+
+      descargarPlanillaExcelOficial(bytes, nombreArchivo);
+
+      await registrarPlanillaGenerada({
+        torneoId: partido.torneoId,
+        partidoId: partido.id,
+        formato: 'XLSX',
+        plantillaUsada: NOMBRE_ARCHIVO_EXCEL_OFICIAL,
+      });
+
+      setFeedback({
+        tone: 'success',
+        message: `Planilla oficial "${nombreArchivo}" descargada con el recuadro EQUIPOS completado.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'danger',
+        message: err?.message || 'No se pudo generar la planilla Excel oficial.',
+      });
     }
   };
 
@@ -542,7 +597,7 @@ export function PartidosPage() {
           <div>
             <h2 className="panel-title">Partidos del torneo ({partidosOrdenados.length})</h2>
             <p className="panel-subtitle">
-              Acceda directamente a la confección e impresión de planilla oficial PDF
+              Genere la planilla oficial en Excel («{NOMBRE_ARCHIVO_EXCEL_OFICIAL}») con carga automática en el recuadro «EQUIPOS»
             </p>
           </div>
         </div>
@@ -606,12 +661,21 @@ export function PartidosPage() {
                         </td>
                         <td>
                           <div className="row-actions">
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => handleDescargarPlanillaDirecta(p)}
+                              title="Descargar Excel oficial con el recuadro EQUIPOS completado"
+                            >
+                              <Download size={14} />
+                              <span>Excel oficial</span>
+                            </button>
                             <Link
                               to={`/planillas?partidoId=${p.id}`}
-                              className="btn btn-primary btn-sm"
+                              className="btn btn-secondary btn-sm"
                             >
-                              <FileText size={14} />
-                              <span>Planilla PDF</span>
+                              <FileSpreadsheet size={14} />
+                              <span>Ver EQUIPOS</span>
                             </Link>
                             <button
                               type="button"

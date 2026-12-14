@@ -5,7 +5,7 @@
 1. **Almacenamiento primario en dispositivo (`IndexedDB` + `Dexie.js`)**: cada computadora o tablet opera de forma autónoma sin requerir conexión permanente para consultar equipos, listas de buena fe, registrar partidos o generar PDFs.
 2. **Sincronización remota (`Supabase PostgreSQL` + `Auth` + `RLS`)**: cuando existe conexión, una cola de cambios pendientes envía modificaciones locales y descarga cambios remotos con detección de conflictos para evitar sobrescrituras silenciosas.
 3. **Importación Excel (`SheetJS Community Edition`)**: análisis flexible por hoja y mapeo explícito de columnas con vista previa antes de guardar.
-4. **Generación de planillas (`pdf-lib`)**: superposición precisa de texto sobre la plantilla oficial PDF en tamaño A4, conservando íntegramente su diseño original. Ver referencia estructural en `docs/planilla-referencia.csv`.
+4. **Generación de planillas oficiales (`JSZip` + `PLANILLA DE JUEGO (BLANCO).xlsx`)**: escritura quirúrgica exclusivamente en las celdas del recuadro `EQUIPOS` (`BJ27:BW54`) del archivo Excel oficial `public/plantillas/PLANILLA DE JUEGO (BLANCO).xlsx`, preservando byte a byte el diseño, estilos, bordes, dimensiones, dibujos y sectores restantes.
 
 ## Estado de implementación
 

@@ -16,7 +16,7 @@ const NAV_ITEMS = [
   { to: '/torneos', label: 'Torneos', icon: Trophy },
   { to: '/equipos', label: 'Equipos y jugadores', icon: Users },
   { to: '/partidos', label: 'Partidos', icon: CalendarDays },
-  { to: '/planillas', label: 'Planillas PDF', icon: FileText },
+  { to: '/planillas', label: 'Planillas oficiales', icon: FileText },
   { to: '/sincronizacion', label: 'Sync y respaldos', icon: Cloud },
 ];
 

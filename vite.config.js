@@ -10,7 +10,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       manifest: false,
       workbox: {
-        globPatterns: ['**/*.{js,mjs,css,html,svg,png,json,pdf}'],
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png,json,pdf,xlsx}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         clientsClaim: true,
@@ -32,8 +32,7 @@ export default defineConfig({
         manualChunks: {
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           'dexie-vendor': ['dexie', 'dexie-react-hooks'],
-          'xlsx-vendor': ['xlsx'],
-          'pdf-vendor': ['pdf-lib'],
+          'xlsx-vendor': ['xlsx', 'jszip'],
           'pdfjs-vendor': ['pdfjs-dist'],
           'docx-vendor': ['mammoth'],
           'ocr-vendor': ['tesseract.js'],
