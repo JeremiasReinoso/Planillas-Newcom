@@ -3,7 +3,6 @@ import { AppShell } from '@/components/layout/AppShell';
 import { DashboardPage } from '@/pages/Dashboard/DashboardPage';
 import { TorneosPage } from '@/pages/Torneos/TorneosPage';
 import { EquiposPage } from '@/pages/Equipos/EquiposPage';
-import { ListasBuenaFePage } from '@/pages/ListasBuenaFe/ListasBuenaFePage';
 import { PartidosPage } from '@/pages/Partidos/PartidosPage';
 import { PlanillasPage } from '@/pages/Planillas/PlanillasPage';
 import { SincronizacionPage } from '@/pages/Sincronizacion/SincronizacionPage';
@@ -17,13 +16,9 @@ const ROUTE_META = {
     title: 'Torneos',
     subtitle: 'Gestión de temporadas, sedes y torneo activo',
   },
-  '/listas-buena-fe': {
-    title: 'Listas de buena fe',
-    subtitle: 'Importación desde Excel, PDF, Word o foto y validación de planteles',
-  },
   '/equipos': {
     title: 'Equipos y jugadores',
-    subtitle: 'Registro por categoría (+40, +50, +60, +68) y rama',
+    subtitle: 'Gestión centralizada de equipos, jugadores y listas de buena fe',
   },
   '/partidos': {
     title: 'Partidos',
@@ -48,8 +43,8 @@ function AppRoutes() {
       <Routes>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/torneos" element={<TorneosPage />} />
-        <Route path="/listas-buena-fe" element={<ListasBuenaFePage />} />
         <Route path="/equipos" element={<EquiposPage />} />
+        <Route path="/listas-buena-fe" element={<Navigate to="/equipos?tab=listas" replace />} />
         <Route path="/partidos" element={<PartidosPage />} />
         <Route path="/planillas" element={<PlanillasPage />} />
         <Route path="/sincronizacion" element={<SincronizacionPage />} />

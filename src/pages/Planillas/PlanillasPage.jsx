@@ -23,11 +23,13 @@ import { registrarPlanillaGenerada } from '@/services/partidosService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AlertBanner } from '@/components/ui/AlertBanner';
 
+const EMPTY_ARRAY = [];
+
 export function PlanillasPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const paramPartidoId = searchParams.get('partidoId') ?? '';
 
-  const torneos = useLiveQuery(() => db.torneos.toArray(), []) ?? [];
+  const torneos = useLiveQuery(() => db.torneos.toArray(), []) ?? EMPTY_ARRAY;
   const torneoActivo = torneos.find((t) => Boolean(t.activo)) ?? torneos[0] ?? null;
 
   const [torneoSeleccionadoId, setTorneoSeleccionadoId] = useState('');
@@ -38,19 +40,19 @@ export function PlanillasPage() {
     useLiveQuery(
       () => (torneoId ? db.partidos.where('torneoId').equals(torneoId).toArray() : []),
       [torneoId]
-    ) ?? [];
+    ) ?? EMPTY_ARRAY;
 
   const equipos =
     useLiveQuery(
       () => (torneoId ? db.equipos.where('torneoId').equals(torneoId).toArray() : []),
       [torneoId]
-    ) ?? [];
+    ) ?? EMPTY_ARRAY;
 
   const listas =
     useLiveQuery(
       () => (torneoId ? db.listasBuenaFe.where('torneoId').equals(torneoId).toArray() : []),
       [torneoId]
-    ) ?? [];
+    ) ?? EMPTY_ARRAY;
 
   const [partidoId, setPartidoId] = useState(paramPartidoId);
   const [plantillaInfo, setPlantillaInfo] = useState({
@@ -100,6 +102,19 @@ export function PlanillasPage() {
     return map;
   }, [equipos]);
 
+  const listaPorEquipoId = useMemo(() => {
+    const map = new Map();
+    const sorted = [...listas].sort((a, b) =>
+      String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''))
+    );
+    for (const l of sorted) {
+      if (l.equipoId && !map.has(l.equipoId)) {
+        map.set(l.equipoId, l);
+      }
+    }
+    return map;
+  }, [listas]);
+
   const listaPorId = useMemo(() => {
     const map = new Map();
     listas.forEach((l) => map.set(l.id, l));
@@ -111,14 +126,14 @@ export function PlanillasPage() {
   const equipoB = partidoActual ? equipoPorId.get(partidoActual.equipoBId) ?? null : null;
 
   const listaA = partidoActual
-    ? (partidoActual.listaAId ? listaPorId.get(partidoActual.listaAId) : null) ??
-      listas.find((l) => l.equipoId === partidoActual.equipoAId) ??
+    ? listaPorEquipoId.get(partidoActual.equipoAId) ??
+      (partidoActual.listaAId ? listaPorId.get(partidoActual.listaAId) : null) ??
       null
     : null;
 
   const listaB = partidoActual
-    ? (partidoActual.listaBId ? listaPorId.get(partidoActual.listaBId) : null) ??
-      listas.find((l) => l.equipoId === partidoActual.equipoBId) ??
+    ? listaPorEquipoId.get(partidoActual.equipoBId) ??
+      (partidoActual.listaBId ? listaPorId.get(partidoActual.listaBId) : null) ??
       null
     : null;
 
@@ -182,7 +197,13 @@ export function PlanillasPage() {
       setPdfBytes(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partidoActual?.id, plantillaInfo.bytes, plantillaInfo.coordenadas]);
+  }, [
+    partidoActual?.id,
+    listaA?.updatedAt,
+    listaB?.updatedAt,
+    plantillaInfo.bytes,
+    plantillaInfo.coordenadas,
+  ]);
 
   const handleDescargar = async () => {
     const bytes = pdfBytes ?? (await generarVistaPrevia({ registrar: false }));
@@ -518,19 +539,86 @@ export function PlanillasPage() {
                 </tbody>
               </table>
 
-              {!listaA || !listaB ? (
+              {!listaA || !listaB || (listaA.jugadores?.length ?? 0) === 0 || (listaB.jugadores?.length ?? 0) === 0 ? (
                 <AlertBanner
                   tone="warning"
-                  message="Uno o ambos equipos no tienen lista de buena fe vinculada. Puede cargarla desde Equipos o Listas de buena fe."
+                  message="Uno o ambos equipos no tienen jugadores cargados en su lista de buena fe. Puede completarlos desde Equipos y jugadores."
                 />
               ) : null}
+
+              <div className="two-col-grid--equal" style={{ display: 'grid', gap: '12px' }}>
+                {[
+                  { label: 'Equipo A', eq: equipoA, lista: listaA },
+                  { label: 'Equipo B', eq: equipoB, lista: listaB },
+                ].map(({ label, eq, lista }) => (
+                  <div
+                    key={label}
+                    style={{
+                      border: '1px solid var(--color-border)',
+                      borderRadius: 'var(--radius-sm)',
+                      padding: '10px 12px',
+                      backgroundColor: '#fbfcfd',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: '6px',
+                        gap: '8px',
+                      }}
+                    >
+                      <strong style={{ fontSize: '0.84rem' }}>
+                        {eq?.nombre ?? label} ({lista?.jugadores?.length ?? 0})
+                      </strong>
+                      {eq ? (
+                        <Link
+                          to={`/equipos?tab=listas&equipoId=${eq.id}`}
+                          style={{
+                            fontSize: '0.76rem',
+                            color: 'var(--color-accent)',
+                            fontWeight: 600,
+                          }}
+                        >
+                          Editar nómina
+                        </Link>
+                      ) : null}
+                    </div>
+                    {(lista?.jugadores?.length ?? 0) === 0 ? (
+                      <div style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
+                        Sin jugadores registrados
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          maxHeight: '160px',
+                          overflowY: 'auto',
+                          fontSize: '0.78rem',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '3px',
+                        }}
+                      >
+                        {lista.jugadores.map((j) => (
+                          <div key={j.id} className="tabular-nums">
+                            <strong>{j.dorsal ? `#${j.dorsal}` : '—'}</strong> · {j.apellidoNombre}
+                            {j.esCapitan ? ' (C)' : ''}
+                            {j.esLibero ? ' (L)' : ''}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
 
               <div className="form-actions">
                 <Link to="/partidos" className="btn btn-secondary btn-sm">
                   Editar partido
                 </Link>
-                <Link to="/equipos" className="btn btn-secondary btn-sm">
-                  Editar planteles
+                <Link to="/equipos?tab=listas" className="btn btn-secondary btn-sm">
+                  Equipos y listas de buena fe
                 </Link>
               </div>
             </div>

@@ -4,7 +4,6 @@ import {
   LayoutDashboard,
   Trophy,
   Users,
-  FileSpreadsheet,
   CalendarDays,
   FileText,
   Cloud,
@@ -15,7 +14,6 @@ import {
 const NAV_ITEMS = [
   { to: '/', label: 'Panel principal', icon: LayoutDashboard },
   { to: '/torneos', label: 'Torneos', icon: Trophy },
-  { to: '/listas-buena-fe', label: 'Listas de buena fe', icon: FileSpreadsheet },
   { to: '/equipos', label: 'Equipos y jugadores', icon: Users },
   { to: '/partidos', label: 'Partidos', icon: CalendarDays },
   { to: '/planillas', label: 'Planillas PDF', icon: FileText },

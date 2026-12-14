@@ -11,8 +11,7 @@
 
 - **Etapa 1**: React + Vite + JavaScript (ES6+ y JSX), estructura de carpetas, diseño del dashboard, Git, GitHub Actions y GitHub Pages.
 - **Etapa 2**: Esquema `Dexie.js` (IndexedDB) en `src/database/db.js` y administración de torneos en `src/services/torneosService.js` y `src/pages/Torneos/TorneosPage.jsx`.
-- **Etapa 3**: Importador flexible de listas de buena fe desde Excel en `src/imports/excelParser.js` y `src/pages/ListasBuenaFe/ListasBuenaFePage.jsx`.
-- **Etapa 4**: Administración de equipos, categorías, ramas, jugadores y responsables en `src/services/equiposService.js`, `src/services/listasService.js` y `src/pages/Equipos/EquiposPage.jsx`.
+- **Etapa 3 y 4**: Gestión centralizada de equipos, jugadores y listas de buena fe (manual, Excel, PDF, Word, foto/OCR y exportación `.xlsx`) en `src/imports/`, `src/services/equiposService.js`, `src/services/listasService.js` y `src/pages/Equipos/`.
 - **Etapa 5**: Selección manual de partidos y vinculación de listas en `src/services/partidosService.js` y `src/pages/Partidos/PartidosPage.jsx`.
 - **Etapa 6**: Generador de planillas PDF A4 en `src/pdf/planillaGenerator.js`, `src/pdf/planillaCoordinates.js` y `src/pages/Planillas/PlanillasPage.jsx` (soporta `public/plantillas/planilla-oficial.pdf` o plantilla PDF cargada en IndexedDB + formato base A4).
 - **Etapa 7**: Esquema SQL con RLS en `supabase/schema.sql`, cliente/cola/sincronización con detección de conflictos en `src/synchronization/`, respaldos JSON en `src/services/backupService.js` y `src/pages/Sincronizacion/SincronizacionPage.jsx`.

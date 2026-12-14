@@ -55,7 +55,7 @@ Planillas-Newcom/
 │   └── manifest.json
 ├── src/
 │   ├── components/       # Layout y componentes reutilizables (.jsx)
-│   ├── pages/            # Dashboard, Torneos, ListasBuenaFe, Equipos, Partidos, Planillas (.jsx)
+│   ├── pages/            # Dashboard, Torneos, Equipos (equipos, jugadores y listas), Partidos, Planillas, Sincronizacion (.jsx)
 │   ├── database/         # Esquema Dexie.js / IndexedDB (Etapa 2)
 │   ├── services/         # Lógica de negocio y respaldos JSON
 │   ├── imports/          # Analizador e importador Excel (Etapa 3)

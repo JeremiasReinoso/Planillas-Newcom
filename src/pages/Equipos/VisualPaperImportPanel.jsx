@@ -83,6 +83,8 @@ export function VisualPaperImportPanel({
     onChangeCuerpoTecnico((prev) => prev.filter((ct) => ct.id !== id));
   };
 
+  const filledCount = jugadores.filter((j) => j.apellidoNombre || j.dorsal || j.dni).length;
+
   return (
     <div className="page-stack">
       {ocrWarnings?.map((adv) => (
@@ -100,7 +102,7 @@ export function VisualPaperImportPanel({
           <div className="panel">
             <div className="panel-header">
               <div>
-                <h3 className="panel-title">Lista en papel / documento</h3>
+                <h3 className="panel-title">Lista adjunta / papel</h3>
                 <p className="panel-subtitle">
                   {images.length > 1
                     ? `Página o foto ${activeImageIndex + 1} de ${images.length}`
@@ -168,7 +170,10 @@ export function VisualPaperImportPanel({
                   >
                     <ZoomOut size={14} />
                   </button>
-                  <span className="tabular-nums" style={{ fontSize: '0.8rem', minWidth: '42px', textAlign: 'center' }}>
+                  <span
+                    className="tabular-nums"
+                    style={{ fontSize: '0.8rem', minWidth: '42px', textAlign: 'center' }}
+                  >
                     {zoomPct}%
                   </span>
                   <button
@@ -185,7 +190,7 @@ export function VisualPaperImportPanel({
               <div className="paper-viewer-frame">
                 <img
                   src={currentImage.dataUrl}
-                  alt="Vista previa de lista de buena fe en papel"
+                  alt="Vista previa de lista de buena fe adjunta"
                   className={`paper-viewer-img ${highContrast ? 'is-high-contrast' : ''}`}
                   style={{ width: `${zoomPct}%`, maxWidth: 'none' }}
                 />
@@ -243,7 +248,7 @@ export function VisualPaperImportPanel({
                     checked={saveAttachment}
                     onChange={(e) => onToggleSaveAttachment(e.target.checked)}
                   />
-                  <span>Guardar copia de esta foto/imagen como respaldo en la lista</span>
+                  <span>Adjuntar copia de esta imagen como respaldo en la lista del equipo</span>
                 </label>
               </div>
             </div>
@@ -254,11 +259,9 @@ export function VisualPaperImportPanel({
           <div className="panel">
             <div className="panel-header">
               <div>
-                <h3 className="panel-title">
-                  Nómina editable de jugadores ({jugadores.filter((j) => j.apellidoNombre || j.dorsal || j.dni).length})
-                </h3>
+                <h3 className="panel-title">Nómina de jugadores ({filledCount})</h3>
                 <p className="panel-subtitle">
-                  Corregí o completá dorsales, nombres y DNI mirando la lista original
+                  Agregue, edite o elimine jugadores antes de guardar la lista del equipo
                 </p>
               </div>
               <button type="button" className="btn btn-secondary btn-sm" onClick={addJugador}>
@@ -282,8 +285,8 @@ export function VisualPaperImportPanel({
                   {jugadores.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="empty-state">
-                        No hay filas todavía. Usá &ldquo;Leer texto automáticamente (OCR)&rdquo; o
-                        agregá jugadores manualmente.
+                        Sin jugadores cargados todavía. Use &ldquo;Agregar jugador&rdquo; o importe
+                        desde un archivo arriba.
                       </td>
                     </tr>
                   ) : (
@@ -346,7 +349,7 @@ export function VisualPaperImportPanel({
                             type="button"
                             className="btn btn-danger btn-sm"
                             onClick={() => removeJugador(j.id)}
-                            aria-label="Quitar fila"
+                            aria-label="Eliminar jugador"
                           >
                             <Trash2 size={13} />
                           </button>
@@ -362,7 +365,7 @@ export function VisualPaperImportPanel({
           <div className="panel">
             <div className="panel-header">
               <div>
-                <h3 className="panel-title">Cuerpo técnico ({cuerpoTecnico.length})</h3>
+                <h3 className="panel-title">Cuerpo técnico y responsables ({cuerpoTecnico.length})</h3>
                 <p className="panel-subtitle">DT, AT, PF, Médico u otros oficiales</p>
               </div>
               <button type="button" className="btn btn-secondary btn-sm" onClick={addStaff}>
@@ -380,7 +383,7 @@ export function VisualPaperImportPanel({
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th style={{ width: '130px' }}>Rol</th>
+                        <th style={{ width: '150px' }}>Rol</th>
                         <th>Apellido y Nombre</th>
                         <th style={{ width: '130px' }}>DNI</th>
                         <th style={{ width: '48px' }}></th>
@@ -398,7 +401,7 @@ export function VisualPaperImportPanel({
                             >
                               {ROLES_OFICIALES.map((r) => (
                                 <option key={r.codigo} value={r.codigo}>
-                                  {r.codigo}
+                                  {r.codigo} · {r.etiqueta}
                                 </option>
                               ))}
                             </select>

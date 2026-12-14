@@ -31,17 +31,17 @@ const FLUJO_OPERATIVO = [
   },
   {
     step: 2,
-    title: 'Importar listas de buena fe (Excel, PDF, Word o foto)',
+    title: 'Registrar equipos y sus listas de buena fe',
     description:
-      'Cargar cada equipo desde planilla digital o foto en papel con validación de jugadores, dorsales, capitán, líbero y cuerpo técnico.',
-    to: '/listas-buena-fe',
-    cta: 'Ir a Listas',
+      'Dar de alta cada equipo junto con su nómina (manual, Excel, PDF, Word o foto con OCR) en Equipos y jugadores.',
+    to: '/equipos?tab=registrar',
+    cta: 'Ir a Equipos',
   },
   {
     step: 3,
-    title: 'Administrar equipos y seleccionar partidos',
+    title: 'Seleccionar partidos manualmente',
     description:
-      'Verificar planteles y asignar categoría, rama, Equipo A, Equipo B, zona, cancha, fecha y horario.',
+      'Elegir categoría, rama, Equipo A y Equipo B; el sistema recupera automáticamente sus listas de buena fe.',
     to: '/partidos',
     cta: 'Ir a Partidos',
   },

@@ -1,4 +1,4 @@
-import { db, generateSyncId, nowIso } from '@/database/db';
+import { db, generateSyncId, nowIso, reconciliarVinculosEquiposListas } from '@/database/db';
 import { enqueueSyncChange } from '@/synchronization/queueHelper';
 
 const BACKUP_VERSION = 1;
@@ -270,5 +270,6 @@ export async function importarRespaldoJson(jsonText, { modo = 'combinar' } = {})
     }
   );
 
+  await reconciliarVinculosEquiposListas();
   return resumen;
 }

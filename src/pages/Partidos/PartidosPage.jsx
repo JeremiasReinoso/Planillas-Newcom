@@ -8,6 +8,8 @@ import { CATEGORIAS_OFICIALES, ESTADOS_PARTIDO, RAMAS_OFICIALES } from '@/utils/
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AlertBanner } from '@/components/ui/AlertBanner';
 
+const EMPTY_ARRAY = [];
+
 const INITIAL_MATCH_FORM = {
   categoria: CATEGORIAS_OFICIALES[0],
   rama: RAMAS_OFICIALES[0],
@@ -25,7 +27,7 @@ const INITIAL_MATCH_FORM = {
 };
 
 export function PartidosPage() {
-  const torneos = useLiveQuery(() => db.torneos.toArray(), []) ?? [];
+  const torneos = useLiveQuery(() => db.torneos.toArray(), []) ?? EMPTY_ARRAY;
   const torneoActivo = torneos.find((t) => Boolean(t.activo)) ?? torneos[0] ?? null;
 
   const [torneoSeleccionadoId, setTorneoSeleccionadoId] = useState('');
@@ -35,19 +37,19 @@ export function PartidosPage() {
     useLiveQuery(
       () => (torneoId ? db.equipos.where('torneoId').equals(torneoId).toArray() : []),
       [torneoId]
-    ) ?? [];
+    ) ?? EMPTY_ARRAY;
 
   const listas =
     useLiveQuery(
       () => (torneoId ? db.listasBuenaFe.where('torneoId').equals(torneoId).toArray() : []),
       [torneoId]
-    ) ?? [];
+    ) ?? EMPTY_ARRAY;
 
   const partidos =
     useLiveQuery(
       () => (torneoId ? db.partidos.where('torneoId').equals(torneoId).toArray() : []),
       [torneoId]
-    ) ?? [];
+    ) ?? EMPTY_ARRAY;
 
   const [form, setForm] = useState(INITIAL_MATCH_FORM);
   const [filtrarPorDivision, setFiltrarPorDivision] = useState(true);
@@ -62,15 +64,21 @@ export function PartidosPage() {
     return [...base].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   }, [equipos, filtrarPorDivision, form.categoria, form.rama]);
 
-  const listasEquipoA = useMemo(
-    () => listas.filter((l) => l.equipoId === Number(form.equipoAId)),
-    [listas, form.equipoAId]
-  );
+  const listasPorEquipoId = useMemo(() => {
+    const map = new Map();
+    const sorted = [...listas].sort((a, b) =>
+      String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''))
+    );
+    for (const l of sorted) {
+      if (l.equipoId && !map.has(l.equipoId)) {
+        map.set(l.equipoId, l);
+      }
+    }
+    return map;
+  }, [listas]);
 
-  const listasEquipoB = useMemo(
-    () => listas.filter((l) => l.equipoId === Number(form.equipoBId)),
-    [listas, form.equipoBId]
-  );
+  const listaAutoA = form.equipoAId ? listasPorEquipoId.get(Number(form.equipoAId)) ?? null : null;
+  const listaAutoB = form.equipoBId ? listasPorEquipoId.get(Number(form.equipoBId)) ?? null : null;
 
   const equipoPorId = useMemo(() => {
     const map = new Map();
@@ -80,8 +88,8 @@ export function PartidosPage() {
 
   const handleSelectEquipo = (side, value) => {
     const eqId = Number(value);
-    const listasEq = listas.filter((l) => l.equipoId === eqId);
-    const defaultListaId = listasEq[0]?.id ? String(listasEq[0].id) : '';
+    const listaVinculada = eqId ? listasPorEquipoId.get(eqId) ?? null : null;
+    const defaultListaId = listaVinculada?.id ? String(listaVinculada.id) : '';
 
     if (side === 'A') {
       setForm((prev) => ({ ...prev, equipoAId: value, listaAId: defaultListaId }));
@@ -109,6 +117,8 @@ export function PartidosPage() {
       const saved = await guardarPartido(
         {
           ...form,
+          listaAId: listaAutoA?.id ?? (form.listaAId || null),
+          listaBId: listaAutoB?.id ?? (form.listaBId || null),
           ciudad: form.ciudad || torneoObj?.localidad || '',
           torneoId,
         },
@@ -284,25 +294,56 @@ export function PartidosPage() {
             </div>
 
             <div className="form-field">
-              <label htmlFor="partido-lista-a" className="form-label">
-                Lista de buena fe (Equipo A)
-              </label>
-              <select
-                id="partido-lista-a"
-                className="form-select"
-                value={form.listaAId}
-                onChange={(e) => setForm((p) => ({ ...p, listaAId: e.target.value }))}
-                disabled={listasEquipoA.length === 0}
+              <label className="form-label">Nómina Equipo A (automática)</label>
+              <div
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--color-border)',
+                  backgroundColor: '#f8fafc',
+                  fontSize: '0.84rem',
+                }}
               >
-                <option value="">
-                  {listasEquipoA.length === 0 ? 'Sin lista vinculada' : 'Seleccionar lista...'}
-                </option>
-                {listasEquipoA.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.nombreArchivo || 'Lista'} ({l.jugadores?.length ?? 0} jug.)
-                  </option>
-                ))}
-              </select>
+                {!form.equipoAId ? (
+                  <span style={{ color: 'var(--color-text-muted)' }}>
+                    Se recuperará al elegir Equipo A
+                  </span>
+                ) : listaAutoA && (listaAutoA.jugadores?.length ?? 0) > 0 ? (
+                  <details>
+                    <summary style={{ cursor: 'pointer', fontWeight: 600, color: '#065f46' }}>
+                      {listaAutoA.jugadores.length} jugadores vinculados
+                    </summary>
+                    <div
+                      style={{
+                        marginTop: '6px',
+                        maxHeight: '110px',
+                        overflowY: 'auto',
+                        fontSize: '0.78rem',
+                        color: 'var(--color-text-secondary)',
+                      }}
+                    >
+                      {listaAutoA.jugadores.map((j) => (
+                        <div key={j.id}>
+                          {j.dorsal ? `#${j.dorsal} ` : ''}
+                          {j.apellidoNombre}
+                          {j.esCapitan ? ' (C)' : ''}
+                          {j.esLibero ? ' (L)' : ''}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                ) : (
+                  <span>
+                    Sin jugadores ·{' '}
+                    <Link
+                      to={`/equipos?tab=listas&equipoId=${form.equipoAId}`}
+                      style={{ color: 'var(--color-accent)', fontWeight: 600 }}
+                    >
+                      Cargar nómina
+                    </Link>
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="form-field">
@@ -340,25 +381,56 @@ export function PartidosPage() {
             </div>
 
             <div className="form-field">
-              <label htmlFor="partido-lista-b" className="form-label">
-                Lista de buena fe (Equipo B)
-              </label>
-              <select
-                id="partido-lista-b"
-                className="form-select"
-                value={form.listaBId}
-                onChange={(e) => setForm((p) => ({ ...p, listaBId: e.target.value }))}
-                disabled={listasEquipoB.length === 0}
+              <label className="form-label">Nómina Equipo B (automática)</label>
+              <div
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--color-border)',
+                  backgroundColor: '#f8fafc',
+                  fontSize: '0.84rem',
+                }}
               >
-                <option value="">
-                  {listasEquipoB.length === 0 ? 'Sin lista vinculada' : 'Seleccionar lista...'}
-                </option>
-                {listasEquipoB.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.nombreArchivo || 'Lista'} ({l.jugadores?.length ?? 0} jug.)
-                  </option>
-                ))}
-              </select>
+                {!form.equipoBId ? (
+                  <span style={{ color: 'var(--color-text-muted)' }}>
+                    Se recuperará al elegir Equipo B
+                  </span>
+                ) : listaAutoB && (listaAutoB.jugadores?.length ?? 0) > 0 ? (
+                  <details>
+                    <summary style={{ cursor: 'pointer', fontWeight: 600, color: '#065f46' }}>
+                      {listaAutoB.jugadores.length} jugadores vinculados
+                    </summary>
+                    <div
+                      style={{
+                        marginTop: '6px',
+                        maxHeight: '110px',
+                        overflowY: 'auto',
+                        fontSize: '0.78rem',
+                        color: 'var(--color-text-secondary)',
+                      }}
+                    >
+                      {listaAutoB.jugadores.map((j) => (
+                        <div key={j.id}>
+                          {j.dorsal ? `#${j.dorsal} ` : ''}
+                          {j.apellidoNombre}
+                          {j.esCapitan ? ' (C)' : ''}
+                          {j.esLibero ? ' (L)' : ''}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                ) : (
+                  <span>
+                    Sin jugadores ·{' '}
+                    <Link
+                      to={`/equipos?tab=listas&equipoId=${form.equipoBId}`}
+                      style={{ color: 'var(--color-accent)', fontWeight: 600 }}
+                    >
+                      Cargar nómina
+                    </Link>
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="form-field">

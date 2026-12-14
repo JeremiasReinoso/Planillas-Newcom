@@ -1,8 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { reconciliarVinculosEquiposListas } from './database/db';
 import './styles/tokens.css';
 import './styles/global.css';
+
+reconciliarVinculosEquiposListas().catch(() => {});
 
 const rootElement = document.getElementById('root');
 

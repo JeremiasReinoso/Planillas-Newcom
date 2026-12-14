@@ -23,6 +23,7 @@ create table if not exists public.equipos (
   sync_id text not null,
   torneo_sync_id text not null,
   nombre text not null,
+  club text default '',
   categoria text not null,
   rama text not null,
   localidad text default '',
