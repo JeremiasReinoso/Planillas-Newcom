@@ -5,19 +5,18 @@ export const NOMBRE_ARCHIVO_EXCEL_OFICIAL = 'PLANILLA DE JUEGO (BLANCO).xlsx';
 const CACHE_CLAVE_EXCEL_OFICIAL = 'plantilla_excel_oficial_blanco_v1';
 
 /**
- * Celdas exactas del encabezado solicitadas en «PLANILLA DE JUEGO (BLANCO).xlsx»:
- * - M6 (M6:O7): valor de CANCHA
- * - R6 (R6:W7): valor de ZONA
- * - AA6 (AA6:AC7): valor de PARTIDO N°
+ * Celdas exactas del encabezado a completar en «PLANILLA DE JUEGO (BLANCO).xlsx»:
+ * - M6 (M6:O7): valor de CANCHA (exactamente el dato configurado en el partido)
  * - B8 (B8:I9): etiqueta original + valor de RAMA (FEMENINO / MASCULINO / MIXTO)
  * - J8 (J8:AC9): etiqueta original + valor de CATEGORÍA (+40 / +50 / +60 / +68)
  * - AG8 (AG8:AM9): nombre de Equipo A (izquierda de «V S»)
  * - AP8 (AP8:AW9): nombre de Equipo B (derecha de «V S»)
+ *
+ * IMPORTANTE: AA6 (AA6:AC7, «PARTIDO N°») NO se toca ni se completa automáticamente;
+ * permanece completamente vacío para carga manual en la mesa de control.
  */
 export const CELDAS_ENCABEZADO_PLANILLA = {
   cancha: 'M6',
-  zona: 'R6',
-  numeroPartido: 'AA6',
   rama: 'B8',
   categoria: 'J8',
   equipoA: 'AG8',
@@ -89,20 +88,57 @@ export function formatearRamaEncabezado(ramaRaw) {
 }
 
 /**
- * Extrae los campos del encabezado estrictamente desde el partido seleccionado
- * y sus dos equipos asignados en la programación.
+ * Normaliza la categoría del encuentro a los valores oficiales (+40, +50, +60, +68)
+ * conservando cualquier valor configurado si fuera distinto.
+ */
+export function formatearCategoriaEncabezado(categoriaRaw) {
+  const limpio = limpiarTextoXml(categoriaRaw);
+  if (!limpio) return '';
+  const compacto = limpio.replace(/\s+/g, '');
+  if (/^\+?(40|50|60|68)$/.test(compacto)) {
+    return compacto.startsWith('+') ? compacto : `+${compacto}`;
+  }
+  return limpio;
+}
+
+/**
+ * Extrae los campos del encabezado desde el partido programado y sus equipos asignados.
+ * - RAMA: FEMENINO / MASCULINO / MIXTO
+ * - CATEGORÍA: +40 / +50 / +60 / +68
+ * - CANCHA: respeta exactamente el dato configurado en el partido
+ * - PARTIDO N.º: permanece siempre vacío (nunca se autocompleta)
  */
 export function construirDatosEncabezadoPlanilla({
   partido = null,
   equipoA = null,
   equipoB = null,
 } = {}) {
+  let rama = '';
+  if (partido) {
+    rama = formatearRamaEncabezado(partido.rama);
+  } else {
+    const ramaA = formatearRamaEncabezado(equipoA?.rama);
+    const ramaB = formatearRamaEncabezado(equipoB?.rama);
+    if (ramaA && (!ramaB || ramaA === ramaB)) {
+      rama = ramaA;
+    }
+  }
+
+  let categoria = '';
+  if (partido) {
+    categoria = formatearCategoriaEncabezado(partido.categoria);
+  } else {
+    const catA = formatearCategoriaEncabezado(equipoA?.categoria);
+    const catB = formatearCategoriaEncabezado(equipoB?.categoria);
+    if (catA && (!catB || catA === catB)) {
+      categoria = catA;
+    }
+  }
+
   return {
     cancha: partido ? limpiarTextoXml(partido.cancha) : '',
-    zona: partido ? limpiarTextoXml(partido.zona) : '',
-    numeroPartido: partido ? limpiarTextoXml(partido.numeroPartido) : '',
-    rama: partido ? formatearRamaEncabezado(partido.rama) : '',
-    categoria: partido ? limpiarTextoXml(partido.categoria) : '',
+    rama,
+    categoria,
     equipoA: equipoA ? limpiarTextoXml(equipoA.nombre) : '',
     equipoB: equipoB ? limpiarTextoXml(equipoB.nombre) : '',
   };
@@ -235,8 +271,9 @@ export async function cargarPlantillaExcelOficialBytes() {
 
 /**
  * Completa automáticamente sobre una copia exacta de «PLANILLA DE JUEGO (BLANCO).xlsx»:
- * 1) Los campos solicitados del encabezado del partido (CANCHA, ZONA, PARTIDO N°, RAMA, CATEGORÍA y EQUIPOS).
- * 2) Las listas de buena fe de ambos equipos en el recuadro inferior derecho «EQUIPOS» (BJ27:BW54).
+ * 1) Encabezado: CANCHA (M6), RAMA (B8), CATEGORÍA (J8) y nombres de EQUIPOS (AG8 y AP8).
+ *    El campo PARTIDO N° (AA6) se deja completamente vacío para carga manual en mesa de control.
+ * 2) Recuadro inferior derecho «EQUIPOS» (BJ27:BW54): jugadores de ambos equipos.
  * Conserva intactos estilos, bordes, dimensiones, celdas combinadas, formas, logotipos y demás sectores.
  */
 export async function generarPlanillaJuegoExcelBytes({
@@ -356,18 +393,11 @@ export async function generarPlanillaJuegoExcelBytes({
     });
   };
 
-  // 1. Completar campos solicitados del ENCABEZADO del partido seleccionado
+  // 1. Completar campos del ENCABEZADO (CANCHA, RAMA, CATEGORÍA y EQUIPOS).
+  //    PARTIDO N° (AA6) NO se escribe nunca: queda vacío para carga manual en mesa de control.
   escribirCeldaValor(CELDAS_ENCABEZADO_PLANILLA.cancha, encabezado.cancha, {
     permitirNumero: true,
   });
-  escribirCeldaValor(CELDAS_ENCABEZADO_PLANILLA.zona, encabezado.zona, {
-    permitirNumero: true,
-  });
-  escribirCeldaValor(
-    CELDAS_ENCABEZADO_PLANILLA.numeroPartido,
-    encabezado.numeroPartido,
-    { permitirNumero: true }
-  );
 
   if (encabezado.rama) {
     reemplazarCeldaConservandoEstilo(
