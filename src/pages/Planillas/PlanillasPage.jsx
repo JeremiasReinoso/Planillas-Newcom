@@ -3,7 +3,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Download,
-  FileSpreadsheet,
+  ExternalLink,
+  FileText,
+  Printer,
   ShieldCheck,
   Users,
 } from 'lucide-react';
@@ -14,10 +16,14 @@ import {
   cargarPlantillaExcelOficialBytes,
   construirDatosEncabezadoPlanilla,
   construirFilasRecuadroEquipos,
-  construirNombreArchivoPlanilla,
-  descargarPlanillaExcelOficial,
-  generarPlanillaJuegoExcelBytes,
 } from '@/excel/planillaExcelGenerator';
+import {
+  abrirOImprimirPlanillaPdfOficial,
+  construirNombreArchivoPlanillaPdf,
+  crearBlobPlanillaPdf,
+  descargarPlanillaPdfOficial,
+  generarPlanillaOficialPdfBytes,
+} from '@/pdf/planillaGenerator';
 import { registrarPlanillaGenerada } from '@/services/partidosService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AlertBanner } from '@/components/ui/AlertBanner';
@@ -206,11 +212,46 @@ export function PlanillasPage() {
     equipoA && equipoB && equipoA.id !== equipoB.id
   );
 
-  const handleDescargarExcelOficial = async () => {
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
+
+  useEffect(() => {
+    if (!plantillaLista || !equiposValidosParaGenerar) {
+      setPdfPreviewUrl('');
+      return undefined;
+    }
+
+    let cancelado = false;
+    let objectUrl = '';
+
+    generarPlanillaOficialPdfBytes({
+      partido: partidoActual,
+      listaA,
+      listaB,
+      equipoA,
+      equipoB,
+    })
+      .then((bytes) => {
+        if (cancelado) return;
+        objectUrl = URL.createObjectURL(crearBlobPlanillaPdf(bytes));
+        setPdfPreviewUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!cancelado) setPdfPreviewUrl('');
+      });
+
+    return () => {
+      cancelado = true;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [plantillaLista, equiposValidosParaGenerar, partidoActual, listaA, listaB, equipoA, equipoB]);
+
+  const handleAccionPdfOficial = async (accion = 'descargar') => {
     if (!equipoA || !equipoB) {
       setFeedback({
         tone: 'warning',
-        message: 'Seleccione el partido o ambos equipos (Equipo A y Equipo B) antes de generar la planilla.',
+        message: 'Seleccione el partido o ambos equipos (Equipo A y Equipo B) antes de generar el PDF oficial.',
       });
       return;
     }
@@ -226,7 +267,7 @@ export function PlanillasPage() {
     setGenerating(true);
     setFeedback(null);
     try {
-      const bytes = await generarPlanillaJuegoExcelBytes({
+      const pdfBytes = await generarPlanillaOficialPdfBytes({
         partido: partidoActual,
         listaA,
         listaB,
@@ -234,33 +275,40 @@ export function PlanillasPage() {
         equipoB,
       });
 
-      const nombreDescarga = construirNombreArchivoPlanilla({
-        partido: partidoActual,
+      const nombreDescarga = construirNombreArchivoPlanillaPdf({
         equipoA,
         equipoB,
       });
 
-      descargarPlanillaExcelOficial(bytes, nombreDescarga);
+      if (accion === 'imprimir') {
+        abrirOImprimirPlanillaPdfOficial(pdfBytes, { imprimir: true });
+      } else if (accion === 'visualizar') {
+        abrirOImprimirPlanillaPdfOficial(pdfBytes, { imprimir: false });
+      } else {
+        descargarPlanillaPdfOficial(pdfBytes, nombreDescarga);
+      }
 
-      if (partidoActual && torneoId) {
+      if (accion === 'descargar' && partidoActual && torneoId) {
         await registrarPlanillaGenerada({
           torneoId,
           partidoId: partidoActual.id,
-          formato: 'XLSX',
+          formato: 'PDF',
           plantillaUsada: NOMBRE_ARCHIVO_EXCEL_OFICIAL,
         });
       }
 
-      setFeedback({
-        tone: 'success',
-        message: `Planilla oficial "${nombreDescarga}" generada a partir de "${NOMBRE_ARCHIVO_EXCEL_OFICIAL}" (PARTIDO N.º vacío para carga manual en mesa de control).`,
-      });
+      if (accion === 'descargar') {
+        setFeedback({
+          tone: 'success',
+          message: `PDF oficial "${nombreDescarga}" generado en tamaño A4 conservando fielmente el diseño de "${NOMBRE_ARCHIVO_EXCEL_OFICIAL}" (PARTIDO N.º vacío para carga manual).`,
+        });
+      }
     } catch (err) {
       setFeedback({
         tone: 'danger',
         message:
           err?.message ||
-          'Ocurrió un error al generar la planilla oficial en formato Excel.',
+          'Ocurrió un error al generar el PDF oficial de la planilla.',
       });
     } finally {
       setGenerating(false);
@@ -278,19 +326,19 @@ export function PlanillasPage() {
         onClose={() => setFeedback(null)}
       />
 
-      <section className="panel" aria-label="Generación de planilla oficial de juego">
+      <section className="panel" aria-label="Generación de planilla oficial de juego en PDF">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Planilla oficial de juego (.xlsx)</h2>
+            <h2 className="panel-title">Planilla oficial de juego (PDF A4)</h2>
             <p className="panel-subtitle">
-              Utiliza siempre «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}» completando equipos, jugadores, rama, categoría y cancha (PARTIDO N.º vacío)
+              Genera directamente el PDF oficial A4 a partir de «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}» completando equipos, jugadores, rama, categoría y cancha (PARTIDO N.º vacío)
             </p>
           </div>
           <StatusBadge
             tone={plantillaLista ? 'success' : 'warning'}
             label={
               plantillaLista
-                ? `Excel oficial activo (${NOMBRE_ARCHIVO_EXCEL_OFICIAL})`
+                ? `Plantilla oficial activa (${NOMBRE_ARCHIVO_EXCEL_OFICIAL} → PDF A4)`
                 : 'Verificando plantilla oficial...'
             }
           />
@@ -440,15 +488,31 @@ export function PlanillasPage() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={handleDescargarExcelOficial}
+              onClick={() => handleAccionPdfOficial('descargar')}
               disabled={!equiposValidosParaGenerar || generating || !plantillaLista}
             >
               <Download size={16} />
-              <span>
-                {generating
-                  ? 'Generando Excel oficial...'
-                  : 'Generar y descargar planilla oficial (.xlsx)'}
-              </span>
+              <span>{generating ? 'Generando PDF oficial...' : 'PDF oficial'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => handleAccionPdfOficial('visualizar')}
+              disabled={!equiposValidosParaGenerar || generating || !plantillaLista}
+            >
+              <ExternalLink size={15} />
+              <span>Visualizar PDF</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => handleAccionPdfOficial('imprimir')}
+              disabled={!equiposValidosParaGenerar || generating || !plantillaLista}
+            >
+              <Printer size={15} />
+              <span>Imprimir A4</span>
             </button>
 
             <Link to="/equipos?tab=listas" className="btn btn-secondary btn-sm">
@@ -463,7 +527,35 @@ export function PlanillasPage() {
       </section>
 
       {haySeleccionActiva ? (
-        <div className="two-col-grid">
+        <>
+          {pdfPreviewUrl ? (
+            <section className="panel" aria-label="Vista previa del PDF oficial A4">
+              <div className="panel-header">
+                <div>
+                  <h3 className="panel-title">Vista previa del documento PDF oficial (A4)</h3>
+                  <p className="panel-subtitle">
+                    {construirNombreArchivoPlanillaPdf({ equipoA, equipoB })} · Listo para visualizar, descargar e imprimir
+                  </p>
+                </div>
+                <StatusBadge tone="success" label="A4 · 1 página · Diseño oficial" />
+              </div>
+              <div className="panel-body">
+                <iframe
+                  src={pdfPreviewUrl}
+                  title="Vista previa PDF oficial A4"
+                  style={{
+                    width: '100%',
+                    height: '540px',
+                    border: '1px solid var(--color-border)',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: '#f8fafc',
+                  }}
+                />
+              </div>
+            </section>
+          ) : null}
+
+          <div className="two-col-grid">
           <section className="panel" aria-label="Listas de buena fe recuperadas">
             <div className="panel-header">
               <div>
@@ -472,7 +564,7 @@ export function PlanillasPage() {
                   Datos tomados directamente de las listas de buena fe registradas en Equipos y jugadores
                 </p>
               </div>
-              <FileSpreadsheet size={18} color="var(--color-text-muted)" aria-hidden="true" />
+              <FileText size={18} color="var(--color-text-muted)" aria-hidden="true" />
             </div>
 
             <div className="panel-body page-stack">
@@ -721,7 +813,8 @@ export function PlanillasPage() {
               </div>
             </div>
           </section>
-        </div>
+          </div>
+        </>
       ) : (
         <div className="panel">
           <div className="empty-state">
@@ -729,7 +822,7 @@ export function PlanillasPage() {
             <Link to="/partidos" style={{ color: 'var(--color-accent)', fontWeight: 600 }}>
               Partidos
             </Link>{' '}
-            o elija directamente Equipo A y Equipo B para generar la planilla oficial Excel.
+            o elija directamente Equipo A y Equipo B para generar el PDF oficial de la planilla.
           </div>
         </div>
       )}
