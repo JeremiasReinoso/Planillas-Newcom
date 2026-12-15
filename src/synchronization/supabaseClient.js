@@ -8,11 +8,16 @@ const STORAGE_ANON_KEY = 'planillas_newcom_supabase_anon_key';
 
 /**
  * Lee la configuración pública de Supabase desde variables de entorno Vite
- * o desde configuración local del navegador (solo URL y anon key pública).
+ * (soporta VITE_SUPABASE_PUBLISHABLE_KEY o VITE_SUPABASE_ANON_KEY)
+ * o desde configuración local del navegador (solo URL y clave pública).
  */
 export function getSupabaseConfig() {
   const envUrl = String(import.meta.env.VITE_SUPABASE_URL ?? '').trim();
-  const envKey = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+  const envKey = String(
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      import.meta.env.VITE_SUPABASE_ANON_KEY ||
+      ''
+  ).trim();
 
   if (envUrl && envKey) {
     return {
