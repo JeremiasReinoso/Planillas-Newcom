@@ -192,6 +192,7 @@ export function PartidosPage() {
         null;
 
       const bytes = await generarPlanillaJuegoExcelBytes({
+        partido,
         listaA,
         listaB,
         equipoA: eqA,
@@ -215,7 +216,7 @@ export function PartidosPage() {
 
       setFeedback({
         tone: 'success',
-        message: `Planilla oficial "${nombreArchivo}" descargada con el recuadro EQUIPOS completado.`,
+        message: `Planilla oficial "${nombreArchivo}" descargada correctamente.`,
       });
     } catch (err) {
       setFeedback({
