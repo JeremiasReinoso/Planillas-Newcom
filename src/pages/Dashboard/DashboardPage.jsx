@@ -47,9 +47,9 @@ const FLUJO_OPERATIVO = [
   },
   {
     step: 4,
-    title: 'Generar planilla oficial en Excel',
+    title: 'Generar planilla oficial en PDF',
     description:
-      'Completar automáticamente solo el recuadro EQUIPOS sobre «PLANILLA DE JUEGO (BLANCO).xlsx», conservando intacto el documento original.',
+      'Descargar e imprimir directamente el PDF oficial A4 respetando fielmente «PLANILLA DE JUEGO (BLANCO).xlsx».',
     to: '/planillas',
     cta: 'Ir a Planillas',
   },
@@ -115,7 +115,7 @@ export function DashboardPage() {
         <MetricTile
           label="Planillas generadas"
           value={resumen.cantidadPlanillasGeneradas}
-          hint="Excel oficial listo para mesa de control"
+          hint="PDF oficial A4 listo para mesa de control"
           icon={<FileText size={18} />}
         />
       </section>
@@ -195,7 +195,7 @@ export function DashboardPage() {
                 </tr>
                 <tr>
                   <th scope="row">Plantilla oficial activa</th>
-                  <td>PLANILLA DE JUEGO (BLANCO).xlsx · Recuadro EQUIPOS</td>
+                  <td>PLANILLA DE JUEGO (BLANCO).xlsx → Salida PDF oficial A4</td>
                 </tr>
               </tbody>
             </table>
