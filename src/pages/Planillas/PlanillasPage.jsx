@@ -12,6 +12,7 @@ import {
   MAX_JUGADORES_RECUADRO_EQUIPOS,
   NOMBRE_ARCHIVO_EXCEL_OFICIAL,
   cargarPlantillaExcelOficialBytes,
+  construirDatosEncabezadoPlanilla,
   construirFilasRecuadroEquipos,
   construirNombreArchivoPlanilla,
   descargarPlanillaExcelOficial,
@@ -180,6 +181,16 @@ export function PlanillasPage() {
   const listaA = resolverListaDeEquipo(equipoA, partidoActual?.listaAId);
   const listaB = resolverListaDeEquipo(equipoB, partidoActual?.listaBId);
 
+  const encabezadoPlanilla = useMemo(
+    () =>
+      construirDatosEncabezadoPlanilla({
+        partido: partidoActual,
+        equipoA,
+        equipoB,
+      }),
+    [partidoActual, equipoA, equipoB]
+  );
+
   const distribucionEquipos = useMemo(
     () =>
       construirFilasRecuadroEquipos({
@@ -216,6 +227,7 @@ export function PlanillasPage() {
     setFeedback(null);
     try {
       const bytes = await generarPlanillaJuegoExcelBytes({
+        partido: partidoActual,
         listaA,
         listaB,
         equipoA,
@@ -241,7 +253,7 @@ export function PlanillasPage() {
 
       setFeedback({
         tone: 'success',
-        message: `Planilla oficial "${nombreDescarga}" generada a partir de "${NOMBRE_ARCHIVO_EXCEL_OFICIAL}" completando exclusivamente el recuadro EQUIPOS.`,
+        message: `Planilla oficial "${nombreDescarga}" generada a partir de "${NOMBRE_ARCHIVO_EXCEL_OFICIAL}" (PARTIDO N.º vacío para carga manual en mesa de control).`,
       });
     } catch (err) {
       setFeedback({
@@ -271,7 +283,7 @@ export function PlanillasPage() {
           <div>
             <h2 className="panel-title">Planilla oficial de juego (.xlsx)</h2>
             <p className="panel-subtitle">
-              Utiliza exclusivamente «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}» y completa únicamente el recuadro «EQUIPOS»
+              Utiliza siempre «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}» completando equipos, jugadores, rama, categoría y cancha (PARTIDO N.º vacío)
             </p>
           </div>
           <StatusBadge
@@ -468,7 +480,38 @@ export function PlanillasPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem' }}>
                   <ShieldCheck size={16} color="#0284c7" />
                   <span>
-                    <strong>Integridad del documento oficial:</strong> no se modifican encabezados, sets, resultados, sanciones, líbero, oficiales, firmas, bordes ni formatos de «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}».
+                    <strong>Integridad del documento oficial:</strong> conserva intactos bordes, dimensiones y diseño de «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}», dejando PARTIDO N.º vacío para la mesa de control.
+                  </span>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
+                  gap: '8px',
+                  fontSize: '0.79rem',
+                }}
+                aria-label="Datos de encabezado a completar en la planilla oficial"
+              >
+                <div className="equipos-preview-legend-card">
+                  <span>
+                    <strong>Rama:</strong> {encabezadoPlanilla.rama || '—'}
+                  </span>
+                </div>
+                <div className="equipos-preview-legend-card">
+                  <span>
+                    <strong>Categoría:</strong> {encabezadoPlanilla.categoria || '—'}
+                  </span>
+                </div>
+                <div className="equipos-preview-legend-card">
+                  <span>
+                    <strong>Cancha:</strong> {encabezadoPlanilla.cancha || '—'}
+                  </span>
+                </div>
+                <div className="equipos-preview-legend-card">
+                  <span>
+                    <strong>Partido N.º:</strong> <em>Vacío (manual)</em>
                   </span>
                 </div>
               </div>
@@ -579,7 +622,7 @@ export function PlanillasPage() {
                   Distribución exacta en celdas BJ27:BW54 sobre «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}»
                 </p>
               </div>
-              <StatusBadge tone="info" label="Único sector autocompletado" />
+              <StatusBadge tone="info" label="Diseño original intacto" />
             </div>
 
             <div className="panel-body">
