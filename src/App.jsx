@@ -26,7 +26,7 @@ const ROUTE_META = {
   },
   '/planillas': {
     title: 'Planillas oficiales de juego',
-    subtitle: 'Carga automática exclusiva en el recuadro EQUIPOS sobre PLANILLA DE JUEGO (BLANCO).xlsx',
+    subtitle: 'Generación directa de PDF oficial A4 conservando el diseño de PLANILLA DE JUEGO (BLANCO).xlsx',
   },
   '/sincronizacion': {
     title: 'Sincronización y respaldos',
