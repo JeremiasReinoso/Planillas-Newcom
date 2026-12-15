@@ -383,7 +383,7 @@ export function SincronizacionPage() {
             <div>
               <h3 className="panel-title">Conexión Supabase (pública)</h3>
               <p className="panel-subtitle">
-                Solo URL del proyecto y Anon Key pública (protegida con políticas RLS en supabase/schema.sql)
+                Solo URL del proyecto y Publishable / Anon Key pública (protegida con políticas RLS en supabase/schema.sql)
               </p>
             </div>
           </div>
@@ -391,7 +391,7 @@ export function SincronizacionPage() {
             {configState.source === 'env' ? (
               <AlertBanner
                 tone="info"
-                message="La URL y la Anon Key están configuradas mediante variables de entorno Vite (.env / GitHub Actions)."
+                message="La URL y la clave pública están configuradas mediante variables de entorno Vite (.env.local / .env)."
               />
             ) : (
               <form onSubmit={handleSaveSupabaseConfig} className="page-stack">
@@ -410,7 +410,7 @@ export function SincronizacionPage() {
                 </div>
                 <div className="form-field">
                   <label htmlFor="sb-anon" className="form-label">
-                    Supabase Anon Key (nunca ingresar service_role)
+                    Supabase Publishable / Anon Key (nunca ingresar secret ni service_role)
                   </label>
                   <input
                     id="sb-anon"
@@ -418,7 +418,7 @@ export function SincronizacionPage() {
                     className="form-input"
                     value={anonKeyInput}
                     onChange={(e) => setAnonKeyInput(e.target.value)}
-                    placeholder="eyJhbGciOi..."
+                    placeholder="sb_publishable_... o eyJhbGciOi..."
                   />
                 </div>
                 <div className="form-actions">
