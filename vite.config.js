@@ -33,6 +33,7 @@ export default defineConfig({
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           'dexie-vendor': ['dexie', 'dexie-react-hooks'],
           'xlsx-vendor': ['xlsx', 'jszip'],
+          'pdflib-vendor': ['pdf-lib'],
           'pdfjs-vendor': ['pdfjs-dist'],
           'docx-vendor': ['mammoth'],
           'ocr-vendor': ['tesseract.js'],
