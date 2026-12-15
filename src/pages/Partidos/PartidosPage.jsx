@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link } from 'react-router-dom';
-import { CalendarDays, Plus, Pencil, Trash2, FileSpreadsheet, Download, RotateCcw } from 'lucide-react';
+import { CalendarDays, Plus, Pencil, Trash2, FileText, Download, RotateCcw } from 'lucide-react';
 import { db } from '@/database/db';
+import { NOMBRE_ARCHIVO_EXCEL_OFICIAL } from '@/excel/planillaExcelGenerator';
 import {
-  NOMBRE_ARCHIVO_EXCEL_OFICIAL,
-  construirNombreArchivoPlanilla,
-  descargarPlanillaExcelOficial,
-  generarPlanillaJuegoExcelBytes,
-} from '@/excel/planillaExcelGenerator';
+  construirNombreArchivoPlanillaPdf,
+  descargarPlanillaPdfOficial,
+  generarPlanillaOficialPdfBytes,
+} from '@/pdf/planillaGenerator';
 import {
   eliminarPartido,
   guardarPartido,
@@ -191,7 +191,7 @@ export function PartidosPage() {
         listas.find((l) => l.id === partido.listaBId) ??
         null;
 
-      const bytes = await generarPlanillaJuegoExcelBytes({
+      const pdfBytes = await generarPlanillaOficialPdfBytes({
         partido,
         listaA,
         listaB,
@@ -199,29 +199,28 @@ export function PartidosPage() {
         equipoB: eqB,
       });
 
-      const nombreArchivo = construirNombreArchivoPlanilla({
-        partido,
+      const nombreArchivo = construirNombreArchivoPlanillaPdf({
         equipoA: eqA,
         equipoB: eqB,
       });
 
-      descargarPlanillaExcelOficial(bytes, nombreArchivo);
+      descargarPlanillaPdfOficial(pdfBytes, nombreArchivo);
 
       await registrarPlanillaGenerada({
         torneoId: partido.torneoId,
         partidoId: partido.id,
-        formato: 'XLSX',
+        formato: 'PDF',
         plantillaUsada: NOMBRE_ARCHIVO_EXCEL_OFICIAL,
       });
 
       setFeedback({
         tone: 'success',
-        message: `Planilla oficial "${nombreArchivo}" descargada correctamente.`,
+        message: `Planilla oficial en PDF "${nombreArchivo}" descargada correctamente.`,
       });
     } catch (err) {
       setFeedback({
         tone: 'danger',
-        message: err?.message || 'No se pudo generar la planilla Excel oficial.',
+        message: err?.message || 'No se pudo generar el PDF oficial de la planilla.',
       });
     }
   };
@@ -598,7 +597,7 @@ export function PartidosPage() {
           <div>
             <h2 className="panel-title">Partidos del torneo ({partidosOrdenados.length})</h2>
             <p className="panel-subtitle">
-              Genere la planilla oficial en Excel («{NOMBRE_ARCHIVO_EXCEL_OFICIAL}») con carga automática en el recuadro «EQUIPOS»
+              Genere y descargue directamente el PDF oficial A4 conservando fielmente el diseño de «{NOMBRE_ARCHIVO_EXCEL_OFICIAL}»
             </p>
           </div>
         </div>
@@ -666,17 +665,17 @@ export function PartidosPage() {
                               type="button"
                               className="btn btn-primary btn-sm"
                               onClick={() => handleDescargarPlanillaDirecta(p)}
-                              title="Descargar Excel oficial con el recuadro EQUIPOS completado"
+                              title="Descargar PDF oficial A4 de la planilla de juego"
                             >
                               <Download size={14} />
-                              <span>Excel oficial</span>
+                              <span>PDF oficial</span>
                             </button>
                             <Link
                               to={`/planillas?partidoId=${p.id}`}
                               className="btn btn-secondary btn-sm"
                             >
-                              <FileSpreadsheet size={14} />
-                              <span>Ver EQUIPOS</span>
+                              <FileText size={14} />
+                              <span>Vista previa PDF</span>
                             </Link>
                             <button
                               type="button"
